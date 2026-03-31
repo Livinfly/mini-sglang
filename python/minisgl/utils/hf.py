@@ -15,6 +15,6 @@ def _load_config(model_path: str) -> Any:
 
 
 def cached_load_hf_config(model_path: str) -> LlamaConfig:
-    # deep copy the config to avoid modifying the original config
+    # 深拷贝配置以避免修改原始配置
     config = _load_config(model_path)
     return type(config)(**config.to_dict())

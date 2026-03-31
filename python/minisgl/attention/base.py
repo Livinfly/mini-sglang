@@ -1,3 +1,8 @@
+# Attention 后端的抽象基类。
+# 定义 attention 元数据和后端实现的核心接口。
+# 包括用于 batch 元数据的 BaseAttnMetadata，用于前向传播的 BaseAttnBackend，
+# 以及用于组合 prefill/decode 后端的 HybridBackend。
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -9,6 +14,8 @@ if TYPE_CHECKING:
     from minisgl.core import Batch
 
 
+# Attention 元数据的抽象基类。
+# 包含每个 batch 的 attention 计算所需的元数据，例如位置信息。
 @dataclass
 class BaseAttnMetadata(ABC):
     positions: torch.Tensor
@@ -17,6 +24,8 @@ class BaseAttnMetadata(ABC):
     def get_last_indices(self, bs: int) -> torch.Tensor: ...
 
 
+# Attention 后端实现的抽象基类。
+# 定义前向传播、元数据准备和 CUDA graph capture/replay 的接口。
 class BaseAttnBackend(ABC):
     @abstractmethod
     def forward(
@@ -36,6 +45,8 @@ class BaseAttnBackend(ABC):
     def prepare_for_replay(self, batch: Batch) -> None: ...
 
 
+# 混合后端，组合独立的 prefill 和 decode 后端。
+# 根据 batch 阶段将操作路由到适当的后端。
 class HybridBackend(BaseAttnBackend):
     def __init__(
         self,

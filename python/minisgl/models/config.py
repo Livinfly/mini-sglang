@@ -1,3 +1,15 @@
+# =============================================================================
+# 模型配置模块
+# =============================================================================
+# 本模块定义了 transformer 模型的配置数据类。
+# 关键职责：
+#   - ModelConfig: 从 HuggingFace 配置解析，包含所有架构参数
+#     (hidden_size, num_layers, num_heads 等)
+#   - RotaryConfig: RoPE（旋转位置嵌入）设置，包括 head_dim、rotary_dim、
+#     max_position、基础频率和缩放
+#   - from_hf(): 从 HuggingFace 配置创建 ModelConfig 的工厂方法
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,6 +18,9 @@ from typing import Dict
 from transformers import LlamaConfig
 
 
+# =============================================================================
+# 旋转位置嵌入配置
+# =============================================================================
 @dataclass(frozen=True)
 class RotaryConfig:
     head_dim: int
@@ -15,6 +30,9 @@ class RotaryConfig:
     scaling: Dict[str, float] | None
 
 
+# =============================================================================
+# 模型架构配置
+# =============================================================================
 @dataclass(frozen=True)
 class ModelConfig:
     num_layers: int
@@ -29,6 +47,9 @@ class ModelConfig:
     hidden_act: str
     tie_word_embeddings: bool
 
+    # =========================================================================
+    # 工厂方法
+    # =========================================================================
     @classmethod
     def from_hf(cls, config: LlamaConfig) -> ModelConfig:
         num_kv_heads = getattr(config, "num_key_value_heads", config.num_attention_heads)

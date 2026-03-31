@@ -1,3 +1,15 @@
+# =============================================================================
+# 引擎配置模块
+# =============================================================================
+# 本模块定义了引擎配置 dataclass，它在模型配置的基础上扩展了引擎专用设置。
+# 关键职责：
+#   - EngineConfig: 推理引擎的主配置
+#   - 包含设置项：模型路径、dtype、TP 信息、CUDA graph 批次大小、
+#     内存比例、页大小、分布式超时等
+#   - 提供 HF config 和 ModelConfig 的缓存属性
+#   - 计算派生属性如 max_seq_len 和分布式地址
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +24,9 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# =============================================================================
+# 引擎配置 Dataclass
+# =============================================================================
 @dataclass(frozen=True)
 class EngineConfig:
     model_path: str
@@ -27,8 +42,11 @@ class EngineConfig:
     use_dummy_weight: bool = False
     use_pynccl: bool = True
     max_seq_len_override: int | None = None
-    num_page_override: int | None = None  # if not None, will override the number of pages
+    num_page_override: int | None = None  # 如果不为 None，将覆盖页数
 
+    # =========================================================================
+    # 缓存属性 - 从 HuggingFace 模型延迟加载
+    # =========================================================================
     @cached_property
     def hf_config(self):
         return cached_load_hf_config(self.model_path)
@@ -39,6 +57,9 @@ class EngineConfig:
 
         return ModelConfig.from_hf(self.hf_config)
 
+    # =========================================================================
+    # 计算属性 - 从模型配置派生
+    # =========================================================================
     @property
     def max_seq_len(self) -> int:
         if self.max_seq_len_override is not None:

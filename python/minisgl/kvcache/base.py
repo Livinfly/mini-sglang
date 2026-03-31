@@ -1,3 +1,7 @@
+# KVCache 和缓存管理的抽象基类。
+# 定义键值缓存、缓存管理器和缓存句柄的核心接口。
+# 包括用于存储的 BaseKVCache、用于分配的 BaseCacheManager 以及用于容量的 SizeInfo。
+
 from __future__ import annotations
 
 import enum
@@ -8,6 +12,8 @@ from typing import NamedTuple, Tuple
 import torch
 
 
+# 键值缓存的抽象基类。
+# 定义按层存储和检索键值对的接口。
 class BaseKVCache(ABC):
     """
     Base class for key-value caches.
@@ -38,16 +44,22 @@ class BaseKVCache(ABC):
     def num_layers(self) -> int: ...
 
 
+# KVCache 存储的内存布局枚举。
+# 支持 LayerFirst（层连续）和 PageFirst（页面连续）布局。
 class KVCacheLayout(enum.Enum):
     LayerFirst = enum.auto()
     PageFirst = enum.auto()
 
 
+# 缓存句柄的基类。
+# 表示带有长度的缓存前缀；用于锁定和引用计数。
 @dataclass(frozen=True)
 class BaseCacheHandle(ABC):
     cached_len: int
 
 
+# 缓存容量的大小信息。
+# 跟踪可驱逐和受保护的缓存大小，以及总大小属性。
 class SizeInfo(NamedTuple):
     evictable_size: int
     protected_size: int
@@ -57,6 +69,8 @@ class SizeInfo(NamedTuple):
         return self.evictable_size + self.protected_size
 
 
+# 缓存管理器的抽象基类。
+# 定义前缀匹配、插入、驱逐和缓存完整性检查的接口。
 class BaseCacheManager(ABC):
     @abstractmethod
     def match_prefix(self, input_ids: torch.Tensor) -> Tuple[BaseCacheHandle, torch.Tensor]:

@@ -1,3 +1,11 @@
+# =============================================================================
+# 服务器参数配置
+# =============================================================================
+# 本模块定义 ServerArgs dataclass，包含 MiniSGL 服务器的所有配置参数。
+# 它在 SchedulerConfig 的基础上扩展了服务器专用设置，如 host/port、
+# tokenizer 数量和 API 选项。parse_args 函数处理命令行参数解析和验证，
+# 将用户输入转换为可用于服务器初始化的 ServerArgs 实例。
+
 from __future__ import annotations
 
 import argparse
@@ -11,6 +19,14 @@ from minisgl.scheduler import SchedulerConfig
 from minisgl.utils import cached_load_hf_config, init_logger
 
 
+# =============================================================================
+# ServerArgs Dataclass 定义
+# =============================================================================
+# ServerArgs 继承自 SchedulerConfig，添加服务器专用配置。
+# 包含网络设置（host/port）、tokenizer 进程管理和各种用于进程间通信的 ZMQ 地址。
+# dataclass 设为 frozen 以确保创建后不可变。
+
+
 @dataclass(frozen=True)
 class ServerArgs(SchedulerConfig):
     server_host: str = "127.0.0.1"
@@ -18,10 +34,12 @@ class ServerArgs(SchedulerConfig):
     num_tokenizer: int = 0
     silent_output: bool = False
 
+    # Tokenizer 配置属性
     @property
     def share_tokenizer(self) -> bool:
         return self.num_tokenizer == 0
 
+    # ZMQ 进程间通信地址
     @property
     def zmq_frontend_addr(self) -> str:
         return "ipc:///tmp/minisgl_3" + self._unique_suffix
@@ -51,15 +69,23 @@ class ServerArgs(SchedulerConfig):
         return f"tcp://127.0.0.1:{self.server_port + 1}"
 
 
+# =============================================================================
+# 命令行参数解析
+# =============================================================================
+# parse_args 函数处理命令行参数并返回 ServerArgs 实例。
+# 它处理类型转换、默认值和验证。包含 shell 模式、模型路径扩展
+# 和从 HuggingFace 模型配置推断 dtype 的特殊逻辑。
+
+
 def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bool]:
     """
-    Parse command line arguments and return an EngineConfig.
+    解析命令行参数并返回 EngineConfig。
 
     Args:
-        args: Command line arguments (e.g., sys.argv[1:])
+        args: 命令行参数（例如 sys.argv[1:]）
 
     Returns:
-        EngineConfig instance with parsed arguments
+        解析后的 EngineConfig 实例
     """
     from minisgl.attention import validate_backend
     from minisgl.kvcache import SUPPORTED_CACHE_MANAGER
@@ -70,7 +96,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--model-path",
         type=str,
         required=True,
-        help="The path of the model weights. This can be a local folder or a Hugging Face repo ID.",
+        help="模型权重路径。可以是本地文件夹或 HuggingFace repo ID。",
     )
 
     parser.add_argument(
@@ -78,7 +104,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=str,
         default="auto",
         choices=["auto", "float16", "bfloat16", "float32"],
-        help="Data type for model weights and activations. 'auto' will use FP16 for FP32/FP16 models and BF16 for BF16 models.",
+        help="模型权重和激活值的数据类型。'auto' 对 FP32/FP16 模型使用 FP16，对 BF16 模型使用 BF16。",
     )
 
     parser.add_argument(
@@ -86,7 +112,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--tp-size",
         type=int,
         default=1,
-        help="The tensor parallelism size.",
+        help="Tensor parallelism 大小。",
     )
 
     parser.add_argument(
@@ -94,21 +120,21 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=int,
         dest="max_running_req",
         default=ServerArgs.max_running_req,
-        help="The maximum number of running requests.",
+        help="最大运行请求数。",
     )
 
     parser.add_argument(
         "--max-seq-len-override",
         type=int,
         default=ServerArgs.max_seq_len_override,
-        help="The maximum sequence length override.",
+        help="最大序列长度覆盖值。",
     )
 
     parser.add_argument(
         "--memory-ratio",
         type=float,
         default=ServerArgs.memory_ratio,
-        help="The fraction of GPU memory to use for KV cache.",
+        help="用于 KV cache 的 GPU 内存比例。",
     )
 
     assert ServerArgs.use_dummy_weight == False
@@ -116,7 +142,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--dummy-weight",
         action="store_true",
         dest="use_dummy_weight",
-        help="Use dummy weights for testing.",
+        help="使用 dummy 权重进行测试。",
     )
 
     assert ServerArgs.use_pynccl == True
@@ -124,7 +150,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--disable-pynccl",
         action="store_false",
         dest="use_pynccl",
-        help="Disable PyNCCL for tensor parallelism.",
+        help="禁用 PyNCCL tensor parallelism。",
     )
 
     parser.add_argument(
@@ -132,7 +158,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=str,
         dest="server_host",
         default=ServerArgs.server_host,
-        help="The host address for the server.",
+        help="服务器的 host 地址。",
     )
 
     parser.add_argument(
@@ -140,7 +166,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=int,
         dest="server_port",
         default=ServerArgs.server_port,
-        help="The port number for the server to listen on.",
+        help="服务器监听的端口号。",
     )
 
     parser.add_argument(
@@ -148,7 +174,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--graph",
         type=int,
         default=ServerArgs.cuda_graph_max_bs,
-        help="The maximum batch size for CUDA graph capture. None means auto-tuning based on the GPU memory.",
+        help="CUDA graph 捕获的最大批次大小。None 表示根据 GPU 内存自动调整。",
     )
 
     parser.add_argument(
@@ -156,7 +182,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--tokenizer-count",
         type=int,
         default=ServerArgs.num_tokenizer,
-        help="The number of tokenizer processes to launch. 0 means the tokenizer is shared with the detokenizer.",
+        help="要启动的 tokenizer 进程数量。0 表示 tokenizer 与 detokenizer 共享。",
     )
 
     parser.add_argument(
@@ -165,7 +191,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=int,
         dest="max_extend_tokens",
         default=ServerArgs.max_extend_tokens,
-        help="Chunk Prefill maximum chunk size in tokens.",
+        help="Chunk Prefill 的最大分块大小（以 token 为单位）。",
     )
 
     parser.add_argument(
@@ -174,7 +200,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         dest="num_page_override",
         type=int,
         default=ServerArgs.num_page_override,
-        help="Set the maximum number of pages for KVCache.",
+        help="设置 KVCache 的最大页数。",
     )
 
     parser.add_argument(
@@ -182,8 +208,7 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--attn",
         type=validate_backend,
         default=ServerArgs.attention_backend,
-        help="The attention backend to use. If two backends are specified,"
-        " the first one is used for prefill and the second one for decode.",
+        help="使用的 attention 后端。如果指定了两个后端，第一个用于 prefill，第二个用于 decode。",
     )
 
     parser.add_argument(
@@ -191,19 +216,19 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         type=str,
         default=ServerArgs.cache_type,
         choices=SUPPORTED_CACHE_MANAGER.supported_names(),
-        help="The KV cache management strategy.",
+        help="KV 缓存管理策略。",
     )
 
     parser.add_argument(
         "--shell-mode",
         action="store_true",
-        help="Run the server in shell mode.",
+        help="以 shell 模式运行服务器。",
     )
 
-    # Parse arguments
+    # 解析参数
     kwargs = parser.parse_args(args).__dict__.copy()
 
-    # resolve some arguments
+    # 解析部分参数
     run_shell |= kwargs.pop("shell_mode")
     if run_shell:
         kwargs["cuda_graph_max_bs"] = 1

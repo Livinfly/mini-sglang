@@ -1,3 +1,36 @@
+# =============================================================================
+# mp.py - 基于 ZMQ 的进程间通信 (IPC) 消息队列
+# =============================================================================
+#
+# 本模块为分布式推理系统中的进程间通信提供基于 ZMQ 的消息队列。
+# 它支持两种通信模式：
+#
+# 1. Push/Pull（点对点）：
+#    - ZmqPushQueue/ZmqPullQueue：同步单向数据流
+#    - ZmqAsyncPushQueue/ZmqAsyncPullQueue：异步版本
+#    - 用于：tokenizer 和 scheduler 之间的分词请求
+#
+# 2. Pub/Sub（广播）：
+#    - ZmqPubQueue/ZmqSubQueue：一对多广播模式
+#    - 用于：广播模型输出或控制信号
+#
+# 所有队列使用 msgpack 进行序列化，并支持泛型类型参数。
+#
+# 用法：
+#   # Push/Pull 模式
+#   sender = ZmqPushQueue(addr="tcp://*:5555", create=True, encoder=my_encoder)
+#   receiver = ZmqPullQueue(addr="tcp://localhost:5555", create=False, decoder=my_decoder)
+#
+#   # Pub/Sub 模式
+#   publisher = ZmqPubQueue(addr="tcp://*:5556", create=True, encoder=my_encoder)
+#   subscriber = ZmqSubQueue(addr="tcp://localhost:5556", create=False, decoder=my_decoder)
+#
+# 在 minisgl 中的典型用法：
+#   - server/ -> tokenizer: Push/Pull 用于请求路由
+#   - tokenizer/ -> scheduler: Push/Pull 用于分词后的 batch
+#   - scheduler/ -> workers: Pub/Sub 用于广播信号
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import Callable, Dict, Generic, TypeVar
@@ -7,6 +40,10 @@ import zmq
 import zmq.asyncio
 
 T = TypeVar("T")
+
+# -----------------------------------------------------------------------------
+# 同步 Push 队列 - 点对点发送方
+# -----------------------------------------------------------------------------
 
 
 class ZmqPushQueue(Generic[T]):
@@ -30,6 +67,9 @@ class ZmqPushQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# 异步 Push 队列 - 异步点对点发送方
+# -----------------------------------------------------------------------------
 class ZmqAsyncPushQueue(Generic[T]):
     def __init__(
         self,
@@ -51,6 +91,9 @@ class ZmqAsyncPushQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# 同步 Pull 队列 - 点对点接收方
+# -----------------------------------------------------------------------------
 class ZmqPullQueue(Generic[T]):
     def __init__(
         self,
@@ -81,6 +124,9 @@ class ZmqPullQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# 异步 Pull 队列 - 异步点对点接收方
+# -----------------------------------------------------------------------------
 class ZmqAsyncPullQueue(Generic[T]):
     def __init__(
         self,
@@ -102,6 +148,9 @@ class ZmqAsyncPullQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# 发布队列 - 一对多广播方
+# -----------------------------------------------------------------------------
 class ZmqPubQueue(Generic[T]):
     def __init__(
         self,
@@ -126,6 +175,9 @@ class ZmqPubQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# 订阅队列 - 广播接收方
+# -----------------------------------------------------------------------------
 class ZmqSubQueue(Generic[T]):
     def __init__(
         self,

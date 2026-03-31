@@ -1,3 +1,7 @@
+# 用于 attention 后端的实用类和函数。
+# 为 CUDA graph capture 缓冲区提供 BaseCaptureData，并提供 make_positions()
+# 辅助函数生成用于注意力计算的位置索引。
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,6 +13,8 @@ if TYPE_CHECKING:
     from minisgl.core import Req
 
 
+# CUDA graph capture 数据的基类。
+# 存储用于图捕获和重放的预分配张量，并提供一个工厂方法来创建具有指定维度的缓冲区。
 @dataclass
 class BaseCaptureData:
     input_ids: torch.Tensor
@@ -33,6 +39,8 @@ class BaseCaptureData:
         )
 
 
+# 辅助函数，生成用于注意力的位置索引。
+# 为每个请求的 extend token 创建位置索引张量，使用 CPU 固定内存以实现高效的主机到设备传输。
 def make_positions(device: torch.device, reqs: List[Req]) -> torch.Tensor:
     needed_size = sum(req.extend_len for req in reqs)
     indices_host = torch.empty(needed_size, dtype=torch.int32, pin_memory=True)

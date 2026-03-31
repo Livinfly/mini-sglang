@@ -1,3 +1,16 @@
+# =============================================================================
+# 共享模型组件
+# =============================================================================
+# 本模块提供 transformer 模型的可复用构建块。
+# 关键组件：
+#   - GatedMLP: 带 SwiGLU 激活的前馈网络
+#     公式：output = down_proj(silu(gate_proj(x)) * up_proj(x))
+#   - RopeAttn: 带旋转位置编码 (RoPE) 的多头注意力
+#     对 Q 和 K 应用 RoPE，支持可选的 QK 归一化
+#
+# 这些组件在 Llama、Qwen3 和其他模型架构之间共享。
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -19,6 +32,9 @@ if TYPE_CHECKING:
     import torch
 
 
+# =============================================================================
+# 带 SwiGLU 激活的门控 MLP
+# =============================================================================
 class GatedMLP(BaseOP):
     def __init__(self, config: ModelConfig):
         self.gate_up_proj = LinearColParallelMerged(
@@ -48,6 +64,9 @@ class GatedMLP(BaseOP):
         return self.down_proj.forward(y)
 
 
+# =============================================================================
+# 带 RoPE 的多头注意力
+# =============================================================================
 class RopeAttn(BaseOP):
     def __init__(
         self,

@@ -1,3 +1,7 @@
+# 朴素缓存管理器实现。
+# 提供简单的基于页面的分配，不支持前缀共享或驱逐。
+# 用作基线或当不需要前缀缓存时使用。
+
 from __future__ import annotations
 
 from typing import Tuple
@@ -7,10 +11,14 @@ import torch
 from .base import BaseCacheHandle, BaseCacheManager, SizeInfo
 
 
+# 朴素管理器的简单缓存句柄。
+# 除了缓存长度外没有其他状态。
 class NaiveCacheHandle(BaseCacheHandle):
     pass
 
 
+# 不支持前缀共享的朴素缓存管理器。
+# 始终返回空匹配，并要求所有 token 都被插入。
 class NaiveCacheManager(BaseCacheManager):
     def __init__(self, device: torch.device):
         self.device = device

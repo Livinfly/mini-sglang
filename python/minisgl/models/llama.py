@@ -1,3 +1,24 @@
+# =============================================================================
+# Llama 模型实现
+# =============================================================================
+# 本模块实现用于因果语言建模的 Llama 架构。
+# 架构层次：
+#   LlamaForCausalLM（顶层模型）
+#     └── LlamaModel（transformer 主干）
+#         ├── embed_tokens（token 嵌入）
+#         ├── layers: List[LlamaDecoderLayer]
+#         │   ├── input_layernorm (RMSNorm)
+#         │   ├── self_attn（带 RoPE 的 RopeAttn）
+#         │   ├── post_attention_layernorm (RMSNorm)
+#         │   └── mlp（带 SwiGLU 的 GatedMLP）
+#         └── norm（最终 RMSNorm）
+#     └── lm_head（输出投影）
+#
+# 使用 models/utils.py 中的共享组件：
+#   - GatedMLP: SwiGLU 激活（gate * up，然后 down）
+#   - RopeAttn: 对 Q 和 K 应用 RoPE 的多头注意力
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple
@@ -15,6 +36,9 @@ if TYPE_CHECKING:
     from .config import ModelConfig
 
 
+# =============================================================================
+# Decoder 层
+# =============================================================================
 class LlamaDecoderLayer(BaseOP):
     def __init__(self, config: ModelConfig, layer_id: int):
         self.self_attn = LlamaAttn(config, layer_id)
@@ -43,6 +67,9 @@ class LlamaDecoderLayer(BaseOP):
         return x, residual
 
 
+# =============================================================================
+# Transformer 主干
+# =============================================================================
 class LlamaModel(BaseOP):
     def __init__(self, config: ModelConfig):
         self.embed_tokens = VocabParallelEmbedding(
@@ -65,6 +92,9 @@ class LlamaModel(BaseOP):
         return self.norm.forward(x, residual)[0]
 
 
+# =============================================================================
+# 因果语言模型
+# =============================================================================
 class LlamaForCausalLM(BaseLLMModel):
     def __init__(self, config: ModelConfig):
         self.model = LlamaModel(config)

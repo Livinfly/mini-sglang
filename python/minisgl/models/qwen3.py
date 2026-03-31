@@ -1,3 +1,24 @@
+# =============================================================================
+# Qwen3 模型实现
+# =============================================================================
+# 本模块实现用于因果语言建模的 Qwen3 架构。
+# 架构与 Llama 相似，但增加了 QK 归一化（对 Q 和 K 应用 RMSNorm）。
+#
+# 架构层次：
+#   Qwen3ForCausalLM（顶层模型）
+#     └── Qwen3Model（transformer 主干）
+#         ├── embed_tokens（token 嵌入）
+#         ├── layers: List[Qwen3DecoderLayer]
+#         │   ├── input_layernorm (RMSNorm)
+#         │   ├── self_attn（带 RoPE + QK norm 的 RopeAttn）
+#         │   ├── post_attention_layernorm (RMSNorm)
+#         │   └── mlp（带 SwiGLU 的 GatedMLP）
+#         └── norm（最终 RMSNorm）
+#     └── lm_head（输出投影）
+#
+# 与 Llama 的关键区别：RopeAttn 中 has_qk_norm=True
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple
@@ -15,6 +36,9 @@ if TYPE_CHECKING:
     from .config import ModelConfig
 
 
+# =============================================================================
+# Decoder 层
+# =============================================================================
 class Qwen3DecoderLayer(BaseOP):
     def __init__(self, config: ModelConfig, layer_id: int):
         self.self_attn = Qwen3Attn(config, layer_id, has_qk_norm=True)
@@ -41,6 +65,9 @@ class Qwen3DecoderLayer(BaseOP):
         return x, residual
 
 
+# =============================================================================
+# Transformer 主干
+# =============================================================================
 class Qwen3Model(BaseOP):
     def __init__(self, config: ModelConfig):
         self.embed_tokens = VocabParallelEmbedding(
@@ -63,6 +90,9 @@ class Qwen3Model(BaseOP):
         return self.norm.forward(x, residual)[0]
 
 
+# =============================================================================
+# 因果语言模型
+# =============================================================================
 class Qwen3ForCausalLM(BaseLLMModel):
     def __init__(self, config: ModelConfig):
         self.model = Qwen3Model(config)

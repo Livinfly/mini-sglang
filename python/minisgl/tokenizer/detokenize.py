@@ -1,3 +1,14 @@
+# =============================================================================
+# 增量 Token 反序列化
+# =============================================================================
+# 本模块实现用于流式文本生成的增量反序列化。
+# 将 token ID 转换回文本，同时处理：
+# - 部分字符序列（UTF-8 续传）
+# - CJK 字符检测以正确处理间距
+# - 流式响应的增量输出
+# - 多轮对话的状态管理
+# DetokenizeManager 为每个用户维护解码状态以实现高效的流式处理。
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,19 +19,19 @@ if TYPE_CHECKING:
 
 from minisgl.message import DetokenizeMsg
 
-# Borrowed from sglang
+# 借鉴自 sglang
 
 
+# 用于正确文本间距的 CJK 字符检测辅助函数
 def _is_chinese_char(cp: int):
-    """Checks whether CP is the codepoint of a CJK character."""
-    # This defines a "chinese character" as anything in the CJK Unicode block:
+    """检查 CP 是否是 CJK 字符的码点。"""
+    # 这里将"中文字符"定义为 CJK Unicode 块中的任何字符：
     #   https://en.wikipedia.org/wiki/CJK_Unified_Ideographs_(Unicode_block)
     #
-    # Note that the CJK Unicode block is NOT all Japanese and Korean characters,
-    # despite its name. The modern Korean Hangul alphabet is a different block,
-    # as is Japanese Hiragana and Katakana. Those alphabets are used to write
-    # space-separated words, so they are not treated specially and handled
-    # like the all of the other languages.
+    # 注意，CJK Unicode 块并非全部日文和韩文字符，尽管其名称如此。
+    # 现代韩文谚文字母是不同的区块，日文平假名和片假名也是。
+    # 这些字母用于书写以空格分隔的单词，因此不作特殊处理，
+    # 与所有其他语言一样对待。
     if (
         (cp >= 0x4E00 and cp <= 0x9FFF)
         or (cp >= 0x3400 and cp <= 0x4DBF)  #
@@ -37,24 +48,25 @@ def _is_chinese_char(cp: int):
 
 
 def find_printable_text(text: str):
-    """Returns the longest printable substring of text that contains only entire words."""
-    # Borrowed from https://github.com/huggingface/transformers/blob/061580c82c2db1de9139528243e105953793f7a2/src/transformers/generation/streamers.py#L99
+    """返回文本中最长的可打印子串，仅包含完整单词。"""
+    # 借鉴自 https://github.com/huggingface/transformers/blob/061580c82c2db1de9139528243e105953793f7a2/src/transformers/generation/streamers.py#L99
 
-    # After the symbol for a new line, we flush the cache.
+    # 在换行符之后，刷新缓存。
     if text.endswith("\n"):
         return text
-    # If the last token is a CJK character, we print the characters.
+    # 如果最后一个 token 是 CJK 字符，打印这些字符。
     elif len(text) > 0 and _is_chinese_char(ord(text[-1])):
         return text
-    # Otherwise if the penultimate token is a CJK character, we print the characters except for the last one.
+    # 否则如果倒数第二个 token 是 CJK 字符，打印除最后一个字符外的所有字符。
     elif len(text) > 1 and _is_chinese_char(ord(text[-2])):
         return text[:-1]
-    # Otherwise, prints until the last space char (simple heuristic to avoid printing incomplete words,
-    # which may change with the subsequent token -- there are probably smarter ways to do this!)
+    # 否则，打印到最后一个空格字符（简单的启发式方法，避免打印不完整的单词，
+    # # 后续 token 可能会更改——可能有更聪明的做法！）
     else:
         return text[: text.rfind(" ") + 1]
 
 
+# 用于跟踪单个用户增量解码状态的 dataclass
 @dataclass
 class DecodeStatus:
     decoded_ids: List[int]
@@ -64,6 +76,9 @@ class DecodeStatus:
     sent_offset: int  # length of sent out string
 
 
+# 增量 token 反序列化的管理器类
+# 维护每个用户的解码状态，处理流式文本生成，
+# 正确处理部分序列和 CJK 字符
 class DetokenizeManager:
     def __init__(self, tokenizer: LlamaTokenizer) -> None:
         # uid -> DecodeStatus
@@ -95,7 +110,7 @@ class DetokenizeManager:
         for msg, read_str, surr_str in zip(msgs, read_texts, surr_texts, strict=True):
             s = self.decode_map[msg.uid]
             new_text = read_str[len(surr_str) :]
-            # Streaming chunk: update the decode status
+            # 流式分块：更新解码状态
             if len(new_text) > 0 and not new_text.endswith("�"):
                 output_str = s.decoded_str + new_text
                 s.decoded_str = output_str

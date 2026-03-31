@@ -1,3 +1,7 @@
+# KVCache 注册表和工厂模块。
+# 提供缓存管理器的注册表以及用于创建 KVCache 实例和缓存管理器的工厂函数。
+# 支持朴素和基于 radix 的缓存管理器。
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
@@ -17,6 +21,8 @@ from .base import (
 )
 
 
+# 缓存管理器创建者协议和注册表。
+# 定义缓存管理器创建函数的接口以及存储它们的注册表。
 class CacheManagerCreator(Protocol):
     def __call__(self, device: torch.device) -> BaseCacheManager: ...
 
@@ -24,6 +30,8 @@ class CacheManagerCreator(Protocol):
 SUPPORTED_CACHE_MANAGER = Registry[CacheManagerCreator]("Cache Manager")
 
 
+# 创建 KVCache 实例的工厂函数。
+# 目前支持 MHA KVCache，未来将支持其他变体（例如 MLA）。
 def create_kvcache(
     model_config: ModelConfig,
     num_pages: int,
@@ -44,6 +52,8 @@ def create_kvcache(
     )
 
 
+# 缓存管理器注册。
+# 注册朴素和 radix 缓存管理器工厂。
 @SUPPORTED_CACHE_MANAGER.register("naive")
 def create_naive_cache_manager(device: torch.device):
     from .naive_manager import NaiveCacheManager
@@ -58,6 +68,8 @@ def create_radix_cache_manager(device: torch.device):
     return RadixCacheManager(device=device)
 
 
+# 按类型创建缓存管理器的工厂函数。
+# 使用注册表创建适当的缓存管理器实例。
 def create_cache_manager(device: torch.device, type: str) -> BaseCacheManager:
     return SUPPORTED_CACHE_MANAGER[type](device)
 

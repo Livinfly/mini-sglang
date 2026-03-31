@@ -1,3 +1,14 @@
+# =============================================================================
+# 采样模块
+# =============================================================================
+# 本模块使用 FlashInfer 实现 token 采样，提供高效的 GPU 加速采样操作。
+# 关键职责：
+#   - BatchSamplingArgs: 保存批次中每个请求的采样参数（temperature、top-k、top-p）
+#   - Sampler: 使用各种策略（贪心、温度、top-k、top-p 过滤）将 logits 转换为采样 token
+#   - prepare(): 从批次请求构建采样参数
+#   - sample(): 在 logits 张量上执行采样
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,6 +21,9 @@ if TYPE_CHECKING:
     from minisgl.core import Batch
 
 
+# =============================================================================
+# 批次采样参数
+# =============================================================================
 @dataclass
 class BatchSamplingArgs:
     temperatures: torch.Tensor | None
@@ -17,10 +31,16 @@ class BatchSamplingArgs:
     top_p: torch.Tensor | None = None
 
 
+# =============================================================================
+# 辅助函数
+# =============================================================================
 def make_device_tensor(data: List, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
     return torch.tensor(data, dtype=dtype, pin_memory=True).to(device, non_blocking=True)
 
 
+# =============================================================================
+# 采样实现
+# =============================================================================
 def sample_impl(
     logits: torch.Tensor,
     temperatures: torch.Tensor,
@@ -45,11 +65,17 @@ def sample_impl(
     return sampling.top_k_top_p_sampling_from_probs(probs, top_k, top_p)
 
 
+# =============================================================================
+# Sampler 类
+# =============================================================================
 @dataclass
 class Sampler:
     device: torch.device
     vocab_size: int
 
+    # =========================================================================
+    # 准备采样参数
+    # =========================================================================
     def prepare(self, batch: Batch) -> BatchSamplingArgs:
         params = [r.sampling_params for r in batch.reqs]
         if all(p.is_greedy for p in params):
@@ -67,9 +93,12 @@ class Sampler:
             top_p = make_device_tensor(top_ps, torch.float32, self.device)
         return BatchSamplingArgs(temperatures, top_k=top_k, top_p=top_p)
 
+    # =========================================================================
+    # 执行采样
+    # =========================================================================
     @nvtx_annotate("Sampler")
     def sample(self, logits: torch.Tensor, args: BatchSamplingArgs) -> torch.Tensor:
         with torch.cuda.nvtx.range("Sampler"):
-            if args.temperatures is None:  # greedy sampling
+            if args.temperatures is None:  # 贪心采样
                 return torch.argmax(logits, dim=-1)
             return sample_impl(logits.float(), args.temperatures, args.top_k, args.top_p)

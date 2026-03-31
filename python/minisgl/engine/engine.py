@@ -1,3 +1,22 @@
+# =============================================================================
+# 引擎模块 - 核心前向执行引擎
+# =============================================================================
+# 本模块实现了协调 LLM 服务的主要推理引擎。
+# 关键职责：
+#   - 模型创建和权重加载
+#   - KV cache 和 attention 后端初始化
+#   - 用于优化 decode 的 CUDA graph 设置
+#   - Batch 前向传播执行（prefill 和 decode）
+#   - 推理管道的全局上下文管理
+#
+# Engine 类是将以下组件绑定在一起的主入口点：
+#   - Model: transformer 模型（例如 Llama、Qwen3）
+#   - Attention Backend: 基于 FlashInfer 的注意力计算
+#   - KV Cache: 分页注意力键值缓存
+#   - GraphRunner: 用于 decode 优化的 CUDA graph 捕获和重放
+#   - Sampler: 带温度、top-k、top-p 支持的 token 采样
+# =============================================================================
+
 from __future__ import annotations
 
 from datetime import timedelta
@@ -19,12 +38,18 @@ from .sample import BatchSamplingArgs, Sampler
 logger = init_logger(__name__)
 
 
+# =============================================================================
+# 前向输出容器
+# =============================================================================
 class ForwardOutput(NamedTuple):
     next_tokens_gpu: torch.Tensor
     next_tokens_cpu: torch.Tensor
     copy_done_event: torch.cuda.Event
 
 
+# =============================================================================
+# Utility Functions
+# =============================================================================
 def create_page_table(shape: Tuple[int, int], device: torch.device) -> torch.Tensor:
     return torch.zeros(shape, dtype=torch.int32, device=device)
 
@@ -33,11 +58,17 @@ def _align_up_32(num: int) -> int:
     return (num + 31) // 32 * 32
 
 
+# =============================================================================
+# Engine Class
+# =============================================================================
 class Engine:
     def __init__(self, config: EngineConfig):
+        # 初始化模型配置
         self.model_config = config.model_config
+        # 设置 tensor parallelism 信息
         set_tp_info(rank=config.tp_info.rank, size=config.tp_info.size)
 
+        # 初始化 CUDA 设备和流
         assert not torch.cuda.is_initialized()
         self.device = torch.device(f"cuda:{config.tp_info.rank}")
         torch.cuda.set_device(self.device)
@@ -45,42 +76,53 @@ class Engine:
         torch.cuda.set_stream(self.stream)
         self.dtype = config.dtype
 
+        # 初始化分布式通信
         self.tp_cpu_group = self._init_communication(config)
         init_free_memory = self._sync_get_memory()[1]
         logger.info_rank0(f"Free memory before loading model: {mem_GB(init_free_memory)}")
 
-        # load model and determine number of pages
+        # =========================================================================
+        # 加载模型并初始化 KV Cache
+        # =========================================================================
+        # 设置 RoPE 计算的设备
         set_rope_device(self.device)
         with torch.device("meta"), torch_dtype(config.dtype):
             self.model = create_model(config.model_path, config.model_config)
         self.model.load_state_dict(self._load_weight_state_dict(config))
         self.num_pages = self.dummy_page = self._determine_num_pages(init_free_memory, config)
+        # 创建 KV cache，额外一页用于 dummy 请求
         self.kv_cache = create_kvcache(
             model_config=config.model_config,
-            num_pages=self.num_pages + 1,  # +1 for dummy page
+            num_pages=self.num_pages + 1,  # +1 用于 dummy 页
             device=self.device,
             dtype=self.dtype,
         )
-        # NOTE: make page table 128 aligned (32 * sizeof(int32) == 128 bytes)
+        # 创建 page table（128 字节对齐以提高内存访问效率）
         self.max_seq_len = _align_up_32(min(config.max_seq_len, self.num_pages))
-        self.page_table = create_page_table(  # + 1 for dummy request
+        self.page_table = create_page_table(  # + 1 用于 dummy 请求
             (config.max_running_req + 1, self.max_seq_len),
             device=self.device,
         )
+        # 使用 KV cache 和 page table 初始化 attention 后端
         self.attn_backend = create_attention_backend(
             config.attention_backend,
             config.model_config,
             self.kv_cache,
             self.page_table,
         )
+        # 创建批次处理的全局上下文
         self.ctx = Context(page_size=1, attn_backend=self.attn_backend)
         set_global_ctx(self.ctx)
         self.sampler = Sampler(self.device, self.model_config.vocab_size)
 
+        # 记录初始化后的内存
         post_free_memory = self._sync_get_memory()[0]
         logger.info_rank0(f"Free memory after initialization: {mem_GB(post_free_memory)}")
 
-        # cuda graph related
+        # =========================================================================
+        # CUDA Graph 设置
+        # =========================================================================
+        # 创建用于 CUDA graph 填充的 dummy 请求
         self.dummy_req = Req(
             input_ids=torch.tensor([0], dtype=torch.int32, device="cpu"),
             table_idx=config.max_running_req,
@@ -104,6 +146,9 @@ class Engine:
             dummy_req=self.dummy_req,
         )
 
+    # =========================================================================
+    # 通信初始化
+    # =========================================================================
     def _init_communication(self, config: EngineConfig) -> torch.distributed.ProcessGroup:
         if config.tp_info.size == 1 or config.use_pynccl:
             torch.distributed.init_process_group(
@@ -131,6 +176,9 @@ class Engine:
             assert tp_cpu_group is not None
         return tp_cpu_group
 
+    # =========================================================================
+    # 权重加载
+    # =========================================================================
     def _load_weight_state_dict(self, config: EngineConfig) -> Dict[str, torch.Tensor]:
         if config.use_dummy_weight:
             return {
@@ -143,6 +191,9 @@ class Engine:
                 for k, v in load_hf_weight(config.model_path, self.device).items()
             }
 
+    # =========================================================================
+    # 内存管理
+    # =========================================================================
     def _determine_num_pages(self, old_free_memory: int, config: EngineConfig) -> int:
         new_free_memory = self._sync_get_memory()[1]
         cache_per_page = (
@@ -165,7 +216,6 @@ class Engine:
         return num_pages
 
     def _sync_get_memory(self) -> Tuple[int, int]:
-        """Get the min and max free memory across TP ranks."""
         torch.cuda.synchronize(self.device)
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(self.device)
@@ -185,6 +235,9 @@ class Engine:
 
         return min_free_memory, max_free_memory
 
+    # =========================================================================
+    # 批次前向传播
+    # =========================================================================
     def forward_batch(self, batch: Batch, args: BatchSamplingArgs) -> ForwardOutput:
         assert torch.cuda.current_stream() == self.stream
         with self.ctx.forward_batch(batch):
@@ -202,6 +255,9 @@ class Engine:
         copy_done_event.record()
         return ForwardOutput(next_tokens_gpu, next_tokens_cpu, copy_done_event)
 
+    # =========================================================================
+    # 清理
+    # =========================================================================
     def shutdown(self) -> None:
         self.graph_runner.destroy_cuda_graphs()
         torch.distributed.destroy_process_group()

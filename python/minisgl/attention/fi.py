@@ -1,3 +1,7 @@
+# FlashInfer 后端实现。
+# 使用 FlashInfer 库提供注意力计算，支持混合 CPU/GPU 张量以进行性能优化。
+# 包含 CUDA graph capture 支持，并处理 prefill 和 decode 操作。
+
 from __future__ import annotations
 
 import math
@@ -25,6 +29,7 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# 辅助函数，计算大于等于 n 的下一个 2 的幂。
 def _next_power_of_2(n: int) -> int:
     if n <= 1:
         return 1
@@ -34,6 +39,8 @@ def _next_power_of_2(n: int) -> int:
 logger = init_logger(__name__)
 
 
+# FlashInfer 后端的 CUDA graph capture 数据。
+# 为 FlashInfer 使用的 page_table 和 seq_lens 张量提供别名。
 @dataclass
 class FICaptureData(BaseCaptureData):
     @property
@@ -45,6 +52,8 @@ class FICaptureData(BaseCaptureData):
         return self.page_table
 
 
+# 单个 batch 的 FlashInfer 元数据。
+# 包含混合 CPU/GPU 张量以实现最佳性能，其中 CPU 张量用于规划，GPU 张量用于计算。
 @dataclass
 class FIMetadata(BaseAttnMetadata):
     # fmt: off
@@ -83,6 +92,8 @@ class FIMetadata(BaseAttnMetadata):
         return self.cu_seqlens_q_gpu[1 : 1 + bs] - 1
 
 
+# 主 FlashInfer 后端实现。
+# 管理用于 prefill/decode 的 FlashInfer wrapper、元数据准备和 CUDA graph capture。
 class FlashInferBackend(BaseAttnBackend):
     def __init__(
         self,
@@ -111,17 +122,17 @@ class FlashInferBackend(BaseAttnBackend):
             kv_layout="NHD",
         )
 
-        # NOTE: some hack to reuse the int_workspace_buffer
+        # 注意：一些 hack 以重用 int_workspace_buffer
         self.int_workspace_buffer = self.prefill_wrapper._int_workspace_buffer
         self.decode_wrappers._int_workspace_buffer = self.int_workspace_buffer
 
-        # initialize some data members
+        # 初始化一些数据成员
         tp_size = get_tp_info().size
         self.qo_head_local = divide_even(self.config.num_qo_heads, tp_size)
         self.kv_head_local = divide_even(self.config.num_kv_heads, tp_size)
 
         self.cached_ones_cpu: torch.Tensor = torch.tensor([], dtype=torch.int32, pin_memory=True)
-        # for cuda graph
+        # 用于 cuda graph
         self.capture_bs: List[int] = []
         self.max_graph_bs = 0
         self.graph_wrappers: Dict[int, CUDAGraphBatchDecodeWithPagedKVCacheWrapper] = {}
@@ -173,7 +184,7 @@ class FlashInferBackend(BaseAttnBackend):
     def _get_ones_cpu(self, bs: int) -> torch.Tensor:
         if bs <= len(self.cached_ones_cpu):
             return self.cached_ones_cpu[:bs]
-        # padding to next pow of 2
+        # 填充到下一个 2 的幂
         next_len = _next_power_of_2(bs)
         self.cached_ones_cpu = torch.ones(next_len, dtype=torch.int32, pin_memory=True)
         return self.cached_ones_cpu[:bs]

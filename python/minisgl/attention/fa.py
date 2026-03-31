@@ -1,3 +1,7 @@
+# 使用 sgl_kernel 的 FlashAttention 后端实现。
+# 为 Hopper GPU 提供 FlashAttention v3 (FA3) 支持，包含 CUDA graph capture 支持。
+# 使用 FACaptureData 作为图捕获缓冲区，FAMetadata 作为 batch 元数据。
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,11 +18,15 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# FlashAttention 后端的 CUDA graph capture 数据。
+# 存储用于图捕获和重放的预分配张量。
 @dataclass
 class FACaptureData(BaseCaptureData):
     pass
 
 
+# 单个 batch 的 FlashAttention 元数据。
+# 包含序列长度张量 (CPU/GPU) 和用于分页注意力的 page table 视图。
 @dataclass
 class FAMetadata(BaseAttnMetadata):
     cu_seqlens_k: torch.Tensor
@@ -36,6 +44,8 @@ class FAMetadata(BaseAttnMetadata):
         return self.cu_seqlens_q[1 : 1 + bs] - 1
 
 
+# 主 FlashAttention 后端实现。
+# 处理元数据准备、前向传播和 CUDA graph capture/replay。
 class FlashAttentionBackend(BaseAttnBackend):
     def __init__(self, config: ModelConfig, kvcache: BaseKVCache, page_table: torch.Tensor):
         self.config = config
@@ -93,7 +103,7 @@ class FlashAttentionBackend(BaseAttnBackend):
         page_table = self.page_table
         new_page_table = torch.stack([page_table[req.table_idx, :max_seqlen_k] for req in reqs])
 
-        # copy from CPU to GPU
+        # 从 CPU 复制到 GPU
         batch.attn_metadata = FAMetadata(
             cu_seqlens_k=cu_seqlens_k,
             cu_seqlens_q=cu_seqlens_q,
@@ -132,7 +142,7 @@ class FlashAttentionBackend(BaseAttnBackend):
         metadata, bs = batch.attn_metadata, batch.padded_size
         assert isinstance(metadata, FAMetadata)
         assert self.capture is not None and bs in self.capture_bs
-        # cu_seqlens_q is always [0, 1, 2, ..., bs] for decode (i.e. no-op)
+        # 对于 decode，cu_seqlens_q 始终是 [0, 1, 2, ..., bs]（即无操作）
         self.capture.input_ids[:bs].copy_(batch.input_ids)
         self.capture.out_loc[:bs].copy_(batch.out_loc)
         self.capture.cu_seqlens_k[: bs + 1].copy_(metadata.cu_seqlens_k)
@@ -141,6 +151,8 @@ class FlashAttentionBackend(BaseAttnBackend):
         self.capture.page_table[:bs, : metadata.max_seqlen_k].copy_(metadata.page_table)
 
 
+# 使用 sgl_kernel 的低级 FlashAttention 实现。
+# 使用给定参数调用 flash_attn_with_kvcache。
 def _fa_sgl_impl(
     q: torch.Tensor,
     k_cache: torch.Tensor,

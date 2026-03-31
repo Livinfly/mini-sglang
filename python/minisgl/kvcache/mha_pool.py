@@ -1,3 +1,7 @@
+# MHA KVCache 实现。
+# 在连续内存中按层存储键值张量，支持 LayerFirst 和 PageFirst 布局。
+# 使用张量并行将 KV 头分布到多个设备上。
+
 from __future__ import annotations
 
 import torch
@@ -7,6 +11,8 @@ from minisgl.utils import divide_even
 from .base import BaseKVCache, KVCacheLayout
 
 
+# 主 MHA KVCache 实现。
+# 为所有层和页面分配一个连续缓冲区，提供访问每层键值缓存和存储新键值对的方法。
 class MHAKVCache(BaseKVCache):
     """
     Base class for key-value caches.

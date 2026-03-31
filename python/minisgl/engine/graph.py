@@ -1,3 +1,17 @@
+# =============================================================================
+# CUDA Graph 模块
+# =============================================================================
+# 本模块实现 CUDA graph 的捕获和回放，用于优化 decode。
+# 关键职责：
+#   - 在初始化阶段为不同批次大小捕获 CUDA graph
+#   - 在 decode 阶段回放捕获的 graph，减少 kernel 启动开销
+#   - 填充批次以匹配捕获的 graph 大小，实现高效执行
+#   - 管理 graph 捕获和回放的内存
+#
+# CUDA graph 显著减少了启动大量小型 CUDA kernel 的开销，
+# 这在 decode 阶段批次大小较小时非常常见。
+# =============================================================================
+
 from __future__ import annotations
 
 import gc
@@ -16,6 +30,9 @@ if TYPE_CHECKING:
 logger = init_logger(__name__)
 
 
+# =============================================================================
+# 批次大小确定
+# =============================================================================
 def _determine_cuda_graph_bs(
     cuda_graph_bs: List[int] | None,
     cuda_graph_max_bs: int | None,
@@ -45,6 +62,9 @@ def get_free_memory(device: torch.device) -> int:
     return torch.cuda.mem_get_info(device)[0]
 
 
+# =============================================================================
+# GraphRunner - CUDA Graph 捕获和回放
+# =============================================================================
 class GraphRunner:
     def __init__(
         self,
@@ -72,6 +92,9 @@ class GraphRunner:
         self.device = device
         self.graph_map = self._capture_graphs(max_seq_len, vocab_size, model)
 
+    # =========================================================================
+    # Graph 捕获
+    # =========================================================================
     def _capture_graphs(self, max_seq_len: int, vocab_size: int, model: BaseLLMModel):
         graph_map: Dict[int, torch.cuda.CUDAGraph] = {}
         if self.max_graph_bs == 0:
@@ -119,6 +142,9 @@ class GraphRunner:
         logger.info_rank0(f"Free GPU memory after capturing CUDA graphs: {mem_GB(free_memory)}")
         return graph_map
 
+    # =========================================================================
+    # Graph 回放接口
+    # =========================================================================
     def can_use_cuda_graph(self, batch: Batch) -> bool:
         return batch.is_decode and batch.size <= self.max_graph_bs
 
@@ -130,7 +156,7 @@ class GraphRunner:
         return self.logits[: batch.size]
 
     def pad_batch(self, batch: Batch) -> int:
-        padded_size = (  # choose the first available batch size
+        padded_size = (  # 选择第一个可用的批次大小
             next(bs for bs in self.graph_bs_list if bs >= batch.size)
             if self.can_use_cuda_graph(batch)
             else batch.size
@@ -138,7 +164,10 @@ class GraphRunner:
         batch.padded_reqs = batch.reqs + [self.dummy_req] * (padded_size - batch.size)
         return batch.padded_size - batch.size
 
-    # NOTE: This must be called before freeing NCCL resources to prevent program hang
+    # =========================================================================
+    # 清理
+    # =========================================================================
+    # NOTE: 必须在释放 NCCL 资源之前调用，以防止程序挂起
     def destroy_cuda_graphs(self) -> None:
         del self.graph_map
         gc.collect()

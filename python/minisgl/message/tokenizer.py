@@ -1,3 +1,13 @@
+# =============================================================================
+# Tokenizer 内部消息类型
+# =============================================================================
+# 本模块定义了在 tokenizer 进程内部用于路由的消息。
+# TokenizeMsg：携带需要分词的文本（来自 API 服务器）
+# DetokenizeMsg：携带需要反分词的 token（来自调度器）
+# AbortMsg：信号请求中止
+# 这些消息使 tokenizer 能够在单个进程中处理分词和反分词，
+# 并具有正确的消息路由。
+
 from __future__ import annotations
 
 from dataclasses import dataclass

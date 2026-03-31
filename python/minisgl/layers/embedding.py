@@ -1,3 +1,19 @@
+# =============================================================================
+# embedding.py - MiniSGLang 的并行嵌入和语言模型头
+# =============================================================================
+# 本文件为语言模型实现了张量并行嵌入层。
+#
+# 关键组件：
+#   - VocabParallelEmbedding: 跨 TP ranks 拆分词汇表
+#   - ParallelLMHead: 语言模型头，使用 all_gather 收集 logits
+#
+# 张量并行策略：
+#   - 词汇表维度跨 TP ranks 拆分（每个 rank 拥有 vocab_size/tp_size 个 token）
+#   - 每个 rank 仅处理其词汇范围内的索引
+#   - all_reduce 组合来自所有 rank 的部分嵌入
+#   - 对于 LM head：all_gather 收集来自所有 rank 的完整 logits
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import Dict
@@ -9,6 +25,21 @@ from minisgl.distributed import DistributedCommunicator, get_tp_info
 from minisgl.utils import divide_up, nvtx_annotate
 
 from .base import BaseOP
+
+
+# =============================================================================
+# VocabParallelEmbedding - 词汇表并行嵌入层
+# =============================================================================
+# 跨 TP ranks 拆分词汇表维度，以实现高效的嵌入查找。
+# 每个 TP rank 负责词汇表 token 的一个连续子集。
+#
+# 张量并行策略：
+#   - 词汇表拆分：vocab_size 除以 tp_size（向上取整）
+#   - 每个 rank 存储其词汇子集的嵌入权重
+#   - 超出 rank 范围的索引被屏蔽
+#   - all_reduce 组合来自所有 rank 的嵌入
+#   - 使用 NVTX 注解分析嵌入计算
+# =============================================================================
 
 
 class VocabParallelEmbedding(BaseOP):
@@ -42,6 +73,21 @@ class VocabParallelEmbedding(BaseOP):
         return self._comm.all_reduce(y) if self.tp_size > 1 else y
 
 
+# =============================================================================
+# ParallelLMHead - 带 logit 分布的语言模型头
+# =============================================================================
+# 用于下一个 token 预测的语言模型头，计算 logits。
+# 支持绑定嵌入（与输入嵌入层共享权重）。
+#
+# 张量并行策略：
+#   - 在 rank 的词汇子集上本地计算 logits
+#   - all_gather 收集来自所有 rank 的 logits
+#   - 对于 batch_size=1：直接拼接 logits
+#   - 对于 batch_size>1：沿词汇维度重塑并拼接
+#   - 最终输出截断为实际 vocab_size（不包括填充）
+# =============================================================================
+
+
 class ParallelLMHead(VocabParallelEmbedding):
     def __init__(
         self,
@@ -66,7 +112,7 @@ class ParallelLMHead(VocabParallelEmbedding):
         if not self.tied_embedding:
             return super().load_state_dict(state_dict, prefix=prefix, _internal=_internal)
         else:
-            # pop the lm_head.weights and lm_head.bias if they exist
+            # 如果存在则弹出 lm_head.weights 和 lm_head.bias
             possible_weight = f"{prefix}.weight"
             possible_bias = f"{prefix}.bias"
             if possible_weight in state_dict:

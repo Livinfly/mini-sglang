@@ -1,3 +1,7 @@
+# 基于 Radix 树的缓存管理器实现。
+# 使用 radix 树结构提供前缀共享，以实现高效的缓存重用。
+# 支持基于 LRU 时间戳和引用计数的驱逐。
+
 from __future__ import annotations
 
 import heapq
@@ -10,6 +14,8 @@ import torch
 from .base import BaseCacheHandle, BaseCacheManager, SizeInfo
 
 
+# Radix 树中的节点。
+# 存储键值对、子节点以及用于前缀匹配和驱逐的元数据。
 class RadixTreeNode:
     counter: int = 0
 
@@ -21,7 +27,7 @@ class RadixTreeNode:
         RadixTreeNode.counter += 1
         self.timestamp = tic or time.monotonic_ns()
 
-        # these fields should be updated later
+        # 这些字段应稍后更新
         self._key: torch.Tensor
         self._value: torch.Tensor
         self._length: int
@@ -58,7 +64,7 @@ class RadixTreeNode:
     def get_match_len(self, input_ids: torch.Tensor) -> int:
         from minisgl.kernel import fast_compare_key
 
-        # compare key and input_ids, find the first diff
+        # 比较 key 和 input_ids，找到第一个差异
         return fast_compare_key(self._key, input_ids)
 
     def _split_at(self, pos: int) -> RadixTreeNode:
@@ -79,18 +85,22 @@ class RadixTreeNode:
         return self.timestamp < other.timestamp
 
 
+# Radix 管理器的缓存句柄。
+# 将缓存长度与相应的 radix 树节点关联。
 @dataclass(frozen=True)
 class RadixCacheHandle(BaseCacheHandle):
     node: RadixTreeNode
 
 
+# 基于 Radix 树的缓存管理器。
+# 使用 radix 树管理前缀共享，支持 LRU 驱逐和引用计数。
 class RadixCacheManager(BaseCacheManager):
     def __init__(self, device: torch.device):
         self.device = device
         self.empty_tensor = torch.empty(0, dtype=torch.int32, device=device)
         super().__init__()
         self.root_node = RadixTreeNode()
-        self.root_node.ref_count = 1  # root is always protected
+        self.root_node.ref_count = 1  # 根节点始终受保护
         self.evictable_size = 0
         self.protected_size = 0
 
@@ -149,16 +159,16 @@ class RadixCacheManager(BaseCacheManager):
 
             node = node.children[this_id]
 
-            # NOTE: at least 1 char is matched, so match_len >= 1
+            # 注意：至少匹配 1 个字符，所以 match_len >= 1
             match_len = node.get_match_len(input_ids[prefix_len:])
             prefix_len += match_len
 
-            # need to split the node if not fully matched
+            # 如果未完全匹配，则需要分割节点
             if match_len != node.length:
                 node = node._split_at(match_len)
                 return node, prefix_len
 
-            # update timestamp for accessed node
+            # 更新访问节点的时间戳
             node.timestamp = tic
 
         return node, prefix_len
@@ -166,9 +176,9 @@ class RadixCacheManager(BaseCacheManager):
     def evict(self, size: int) -> torch.Tensor:
         if size == 0:
             return self.empty_tensor
-        assert (
-            size <= self.evictable_size
-        ), f"Cannot evict {size}, only {self.evictable_size} is evictable"
+        assert size <= self.evictable_size, (
+            f"Cannot evict {size}, only {self.evictable_size} is evictable"
+        )
 
         leave_nodes = self._collect_leave_nodes_for_evict()
         heapq.heapify(leave_nodes)
@@ -176,9 +186,9 @@ class RadixCacheManager(BaseCacheManager):
         evicted_size = 0
 
         while evicted_size < size:
-            assert (
-                leave_nodes
-            ), f"Cannot evict enough cache, need {size}, only {evicted_size} evicted"
+            assert leave_nodes, (
+                f"Cannot evict enough cache, need {size}, only {evicted_size} evicted"
+            )
             node = heapq.heappop(leave_nodes)
             assert node.ref_count == 0 and node.is_leaf() and not node.is_root()
             evicted_size += node.length
@@ -186,7 +196,7 @@ class RadixCacheManager(BaseCacheManager):
             self.evictable_size -= node.length
             parent = node.parent
             del parent.children[int(node._key[0].item())]
-            # NOTE: root is always protected, so won't be evicted
+            # 注意：根节点始终受保护，因此不会被驱逐
             if parent.is_leaf() and parent.ref_count == 0:
                 heapq.heappush(leave_nodes, parent)
 

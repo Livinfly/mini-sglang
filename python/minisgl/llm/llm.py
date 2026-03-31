@@ -1,3 +1,10 @@
+# =============================================================================
+# 离线 LLM 推理实现
+# =============================================================================
+# 本模块实现用于离线批量推理的 LLM 类。它封装 Scheduler，
+# 提供无需运行服务器即可生成文本的简单接口。LLM 类在内部处理
+# tokenize、调度和 detokenize，直接返回生成的文本。
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,10 +22,12 @@ from minisgl.message import (
 from minisgl.scheduler import Scheduler, SchedulerConfig
 
 
+# 用于表示所有请求已完成的异常
 class RequestAllFinished(Exception):
     pass
 
 
+# 用于跟踪单个请求状态的 dataclass
 @dataclass
 class RequestStatus:
     uid: int
@@ -26,6 +35,8 @@ class RequestStatus:
     output_ids: List[int]
 
 
+# 离线批量推理的主 LLM 类
+# 封装 Scheduler，提供无需运行完整 API 服务器即可进行文本生成的简单接口
 class LLM(Scheduler):
     def __init__(self, model_path: str, dtype: torch.dtype = torch.bfloat16, **kwargs):
         config = SchedulerConfig(

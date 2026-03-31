@@ -1,3 +1,11 @@
+# =============================================================================
+# Tokenizer 工作进程
+# =============================================================================
+# 本模块实现 tokenize_worker 函数，作为独立进程运行，处理文本的 tokenize
+# 和 detokenize。使用 ZMQ 队列接收来自 API 服务器的消息（通过 tokenizer 地址），
+# 并将结果发送到 scheduler（用于 tokenize）或返回 API 服务器（用于 detokenize）。
+# 支持批量处理多条消息以提高效率。
+
 from __future__ import annotations
 
 import multiprocessing as mp
@@ -20,10 +28,20 @@ from minisgl.utils import ZmqPullQueue, ZmqPushQueue, init_logger
 from transformers import AutoTokenizer, LlamaTokenizer
 
 
+# 从批处理消息中提取单条消息的辅助函数
 def _unwrap_msg(msg: BaseTokenizerMsg) -> List[BaseTokenizerMsg]:
     if isinstance(msg, BatchTokenizerMsg):
         return msg.data
     return [msg]
+
+
+# =============================================================================
+# 主 Tokenizer 工作函数
+# =============================================================================
+# 此函数在独立进程中运行，管理 tokenize 和 detokenize。
+# 加载 HuggingFace tokenizer，设置用于通信的 ZMQ 队列，
+# 进入消息处理循环。根据消息类型将消息路由到
+# TokenizeManager（文本→token）或 DetokenizeManager（token→文本）。
 
 
 @torch.inference_mode()

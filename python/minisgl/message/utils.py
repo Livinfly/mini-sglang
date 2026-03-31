@@ -1,3 +1,13 @@
+# =============================================================================
+# 消息序列化工具
+# =============================================================================
+# 本模块为需要通过 ZMQ 传输的消息对象提供序列化和反序列化函数。
+# 它处理：
+# - PyTorch 张量（转换为 numpy 字节以高效传输）
+# - 嵌套数据结构（字典、列表、元组）
+# - 自定义消息类（通过 __type__ 字段进行重建）
+# 序列化格式支持简单类型和复杂对象。
+
 from __future__ import annotations
 
 from typing import Any, Dict, Type
@@ -17,8 +27,11 @@ def _serialize_any(value: Any) -> Any:
         return serialize_type(value)
 
 
+# 消息对象的主序列化函数
+# 将对象转换为适合 ZMQ 传输的字典格式
+# 处理特殊情况，如 PyTorch 张量（转换为 numpy 字节）
 def serialize_type(self) -> Dict:
-    # find all member variables
+    # 查找所有成员变量
     serialized = {}
 
     if isinstance(self, torch.Tensor):
@@ -28,7 +41,7 @@ def serialize_type(self) -> Dict:
         serialized["dtype"] = str(self.dtype)
         return serialized
 
-    # normal type
+    # 普通类型
     serialized["__type__"] = self.__class__.__name__
     for k, v in self.__dict__.items():
         serialized[k] = _serialize_any(v)
@@ -49,9 +62,12 @@ def _deserialize_any(cls_map: Dict[str, Type], data: Any) -> Any:
         raise ValueError(f"Cannot deserialize type {type(data)}")
 
 
+# 消息对象的主反序列化函数
+# 从序列化的字典表示重建对象
+# 使用 __type__ 字段确定目标类并处理张量重建
 def deserialize_type(cls_map: Dict[str, Type], data: Dict) -> Any:
     type_name = data["__type__"]
-    # we can only serialize 1D tensor for now
+    # 目前我们只能序列化 1D 张量
     if type_name == "Tensor":
         buffer = data["buffer"]
         dtype_str = data["dtype"].replace("torch.", "")

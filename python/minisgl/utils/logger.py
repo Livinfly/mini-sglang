@@ -1,3 +1,25 @@
+# =============================================================================
+# logger.py - 用于多 GPU 训练/推理的 Rank 感知彩色日志记录器
+# =============================================================================
+#
+# 本模块提供了一个为分布式多 GPU 环境设计的 rank 感知日志系统。关键特性：
+#
+# 1. 使用 ANSI 码为不同日志级别提供彩色输出
+# 2. Rank 感知日志：默认只在 rank 0 记录（通过 *_rank0 方法）
+# 3. SGLang 风格的时间戳格式：[YYYY-MM-DD|HH:MM:SS|rank=X]
+# 4. 在日志前缀中包含 PID 和 TP rank
+#
+# 用法：
+#   from minisgl.utils import init_logger
+#   logger = init_logger(__name__)
+#   logger.info("普通日志")          # 在所有 rank 上记录
+#   logger.info_rank0("仅 rank0")    # 仅在 rank 0 上记录
+#
+# 环境变量：
+#   LOG_LEVEL: 设置日志级别 (DEBUG/INFO/WARNING/ERROR/CRITICAL)
+#   LOG_PID: 在日志中包含 PID (1/true/yes)
+# =============================================================================
+
 from __future__ import annotations
 
 from functools import partial
@@ -6,6 +28,9 @@ from typing import TYPE_CHECKING
 _LOG_LEVEL = None
 
 
+# -----------------------------------------------------------------------------
+# 日志记录器初始化
+# -----------------------------------------------------------------------------
 def init_logger(
     name: str,
     suffix: str = "",
@@ -48,11 +73,13 @@ def init_logger(
 
     tp_info = None
 
-    # Color formatter class
+    # -----------------------------------------------------------------------------
+    # 颜色格式化器 - ANSI 彩色日志输出
+    # -----------------------------------------------------------------------------
     class ColorFormatter(logging.Formatter):
         """Formatter with colors and pretty output"""
 
-        # ANSI color codes
+        # ANSI 颜色代码
         COLORS = {
             "DEBUG": "\033[36m",  # Cyan
             "INFO": "\033[32m",  # Green
@@ -66,7 +93,7 @@ def init_logger(
         def format(self, record):
             from minisgl.distributed import try_get_tp_info
 
-            # Format timestamp like SGLang: [YYYY-MM-DD|HH:MM:SS|pid=1234]
+            # 格式化时间戳，类似 SGLang：[YYYY-MM-DD|HH:MM:SS|pid=1234]
             timestamp = self.formatTime(record, "[%Y-%m-%d|%H:%M:%S{suffix}]")
             nonlocal tp_info
             tp_info = tp_info or try_get_tp_info()
@@ -76,20 +103,20 @@ def init_logger(
                 real_suffix = suffix
             timestamp = timestamp.format(suffix=real_suffix)
 
-            # Get color for log level
+            # 获取日志级别的颜色
             level_color = self.COLORS.get(record.levelname, "")
 
-            # Format the message
+            # 格式化消息
             colored_level = f"{level_color}{record.levelname:<8}{self.RESET}"
             message = record.getMessage()
 
-            # Pretty format: [timestamp] LEVEL message
+            # 美化格式：[时间戳] 级别 消息
             return f"{self.BOLD}{timestamp}{self.RESET} {colored_level} {message}"
 
     logger = logging.getLogger(name)
     logger.setLevel(_LOG_LEVEL)
 
-    # Clear existing handlers to avoid duplicates
+    # 清除现有处理程序以避免重复
     logger.handlers.clear()
 
     handler = logging.StreamHandler(sys.stdout)
@@ -97,9 +124,12 @@ def init_logger(
     handler.setFormatter(formatter)
     logger.addHandler(handler)
 
-    # Prevent propagation to root logger
+    # 防止传播到根日志记录器
     logger.propagate = False
 
+    # -----------------------------------------------------------------------------
+    # Rank-0 日志方法 - 仅在主 rank 上记录
+    # -----------------------------------------------------------------------------
     def _call_rank0(msg, *args, _which, **kwargs):
         from minisgl.distributed import get_tp_info
 

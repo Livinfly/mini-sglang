@@ -1,3 +1,8 @@
+# Attention 后端注册表和工厂模块。
+# 本模块提供一个 attention 后端注册表和一个工厂函数，用于根据配置和硬件能力创建 attention 后端实例。
+# 它支持多个后端，包括 FlashAttention (fa) 和 FlashInfer (fi)，
+# 并可以将它们组合成 HybridBackend 用于不同的 prefill/decode 阶段。
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
@@ -14,6 +19,8 @@ if TYPE_CHECKING:
 logger = init_logger(__name__)
 
 
+# 后端创建者协议和注册表。
+# 定义后端创建函数的接口和存储它们的注册表。
 class BackendCreator(Protocol):
     def __call__(
         self, config: ModelConfig, kvcache: BaseKVCache, page_table: torch.Tensor
@@ -23,6 +30,8 @@ class BackendCreator(Protocol):
 SUPPORTED_ATTENTION_BACKENDS = Registry[BackendCreator]("Attention Backend")
 
 
+# 基于 GPU 架构的自动后端解析。
+# 根据计算能力选择最佳后端 (fa, fi 或 hybrid)。
 def resolve_auto_backend(config: ModelConfig) -> str:
     """Determine the best attention backend based on the GPU architecture and model."""
     if is_sm100_supported():  # blackwell
@@ -47,6 +56,8 @@ def create_fa_backend(config: ModelConfig, kvcache: BaseKVCache, page_table: tor
     return FlashAttentionBackend(config, kvcache, page_table)
 
 
+# 后端验证。
+# 确保请求的后端受支持且格式正确。
 def validate_backend(backend: str):
     if backend != "auto":
         required_backends = backend.split(",") if "," in backend else [backend]
@@ -61,6 +72,8 @@ def validate_backend(backend: str):
     return backend
 
 
+# 后端工厂。
+# 创建适当的 attention 后端实例，包括混合配置。
 def create_attention_backend(
     backend: str,
     config: ModelConfig,

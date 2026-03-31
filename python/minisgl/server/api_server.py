@@ -1,3 +1,14 @@
+# =============================================================================
+# FastAPI API 服务器实现
+# =============================================================================
+# 本模块使用 FastAPI 实现 HTTP API 服务器。提供以下功能：
+# - 兼容 OpenAI 的 /v1/chat/completions 端点
+# - 用于简单文本生成的自定义 /generate 端点
+# - 用于模型列表的 /v1/models 端点
+# - 用于命令行聊天的交互式 shell 模式
+# FrontendManager 类通过 ZMQ 队列管理请求/响应流，
+# 与 tokenizer 和 scheduler 进程通信。
+
 from __future__ import annotations
 
 import asyncio
@@ -30,6 +41,8 @@ from .args import ServerArgs
 
 logger = init_logger(__name__, "FrontendAPI")
 
+# 全局状态管理
+# FrontendManager 实例存储在全局变量中，供各端点访问
 _GLOBAL_STATE = None
 
 
@@ -39,6 +52,7 @@ def get_global_state() -> FrontendManager:
     return _GLOBAL_STATE
 
 
+# 从批处理消息中提取 UserReply 消息的辅助函数
 def _unwrap_msg(msg: BaseFrontendMsg) -> List[UserReply]:
     if isinstance(msg, BatchFrontendMsg):
         result = []
@@ -48,6 +62,13 @@ def _unwrap_msg(msg: BaseFrontendMsg) -> List[UserReply]:
         return result
     assert isinstance(msg, UserReply)
     return [msg]
+
+
+# =============================================================================
+# API 请求/响应的 Pydantic 模型
+# =============================================================================
+# 这些模型定义了 HTTP 请求和响应体的结构。
+# 它们通过 FastAPI 提供自动验证和文档生成。
 
 
 class GenerateRequest(BaseModel):
@@ -62,7 +83,7 @@ class Message(BaseModel):
 
 
 class OpenAICompletionRequest(BaseModel):
-    """Unified request model for OpenAI-style completions and chat-completions."""
+    """统一的 OpenAI 风格补全和聊天补全请求模型。"""
 
     model: str
 
@@ -94,6 +115,18 @@ class ModelCard(BaseModel):
 class ModelList(BaseModel):
     object: str = "list"
     data: List[ModelCard] = Field(default_factory=list)
+
+
+# =============================================================================
+# 前端请求管理器
+# =============================================================================
+# FrontendManager 协调 HTTP API 与 tokenizer/scheduler 进程之间的通信。
+# 它管理：
+# - 带唯一 ID 的用户请求跟踪
+# - 异步消息发送和接收
+# - 增量 token 生成的响应流
+# - 请求中止处理
+# - 异步操作的基于事件的同步
 
 
 @dataclass
@@ -176,7 +209,7 @@ class FrontendManager:
             if ack.finished:
                 break
 
-        # send final finish_reason
+        # 发送最终的 finish_reason
         end_chunk = {
             "id": f"cmpl-{uid}",
             "object": "text_completion.chunk",
@@ -199,16 +232,30 @@ class FrontendManager:
         self.recv_tokenizer.stop()
 
 
+# =============================================================================
+# FastAPI 应用设置
+# =============================================================================
+# FastAPI 应用配置了 lifespan 上下文管理器以实现正确的资源清理。
+# 应用提供兼容 OpenAI 的端点，并通过 Server-Sent Events (SSE) 处理流式响应。
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
-    # shutdown code here
+    # 关闭代码
     global _GLOBAL_STATE
     if _GLOBAL_STATE is not None:
         _GLOBAL_STATE.shutdown()
 
 
 app = FastAPI(title="MiniSGL API Server", version="0.0.1", lifespan=lifespan)
+
+
+# =============================================================================
+# API 端点
+# =============================================================================
+# 这些端点提供语言模型推理的 HTTP API。
+# 它们都使用全局 FrontendManager 与后端进程通信。
 
 
 @app.post("/generate")
@@ -251,7 +298,7 @@ async def v1_completions(req: OpenAICompletionRequest):
         assert req.prompt is not None, "Either 'messages' or 'prompt' must be provided"
         prompt = req.prompt
 
-    # TODO: support more sampling parameters
+    # TODO: 支持更多采样参数
     uid = state.new_user()
     await state.send_one(
         TokenizeMsg(
@@ -288,7 +335,7 @@ async def shell_completion(req: OpenAICompletionRequest):
     assert req.messages is not None, "Shell completion only supports chat-completions"
     prompt = [msg.model_dump() for msg in req.messages]
 
-    # TODO: support more sampling parameters
+    # TODO: 支持更多采样参数
     uid = state.new_user()
     await state.send_one(
         TokenizeMsg(
@@ -330,6 +377,14 @@ async def async_input(prompt=""):
     return await loop.run_in_executor(None, lambda: input(prompt))
 
 
+# =============================================================================
+# 交互式 Shell 模式
+# =============================================================================
+# shell() 函数提供用于聊天的交互式命令行界面。
+# 使用 prompt_toolkit 处理输入，支持命令补全和维护对话历史。
+# 支持 /exit 和 /reset 命令。
+
+
 async def shell():
     commands = ["/exit", "/reset"]
     completer = WordCompleter(commands)
@@ -353,7 +408,7 @@ async def shell():
             for user_msg, assistant_msg in history:
                 history_messages.append(Message(role="user", content=user_msg))
                 history_messages.append(Message(role="assistant", content=assistant_msg))
-            # send to server
+            # 发送到服务器
             req = OpenAICompletionRequest(
                 model="",
                 messages=history_messages + [Message(role="user", content=cmd)],
@@ -379,13 +434,13 @@ async def shell():
             print("", flush=True)
             history.append((cmd, cur_msg))
     except EOFError:
-        # user pressed Ctrl-D
+        # 用户按了 Ctrl-D
         pass
     finally:
         print("Exiting shell...")
         await asyncio.sleep(0.1)
         get_global_state().shutdown()
-        # then kill all the subprocesses
+        # 然后杀死所有子进程
         import psutil
 
         parent = psutil.Process()
@@ -393,15 +448,22 @@ async def shell():
             child.kill()
 
 
+# =============================================================================
+# 主服务器入口点
+# =============================================================================
+# 此函数初始化全局 FrontendManager，通过提供的回调启动后端进程，
+# 并运行 HTTP 服务器（uvicorn）或交互式 shell 模式。
+# 它设置 ZMQ 队列用于进程间通信。
+
+
 def run_api_server(config: ServerArgs, start_backend: Callable[[], None], run_shell: bool) -> None:
     """
-    Run the frontend API server (FastAPI + uvicorn) and wire it to the tokenizer process via ZMQ.
+    运行前端 API 服务器（FastAPI + uvicorn），并通过 ZMQ 将其连接到 tokenizer 进程。
 
     Args:
-        config: Server configuration (host/port, ZMQ IPC addresses, etc).
-        start_backend: Callback that launches the backend worker processes (TP schedulers +
-            tokenizer/detokenizer).
-        run_shell: If True, run an interactive terminal shell instead of starting uvicorn.
+        config: 服务器配置（host/port、ZMQ IPC 地址等）。
+        start_backend: 启动后端工作进程的回调（TP scheduler + tokenizer/detokenizer）。
+        run_shell: 如果为 True，运行交互式终端 shell 而不是启动 uvicorn。
     """
 
     global _GLOBAL_STATE
@@ -427,7 +489,7 @@ def run_api_server(config: ServerArgs, start_backend: Callable[[], None], run_sh
         ),
     )
 
-    # start the backend here
+    # 在此处启动后端
     start_backend()
 
     logger.info(f"API server is ready to serve on {host}:{port}")
