@@ -1,3 +1,19 @@
+# =============================================================================
+# embedding.py - Parallel Embedding and Language Model Head for MiniSGLang
+# =============================================================================
+# This file implements tensor-parallel embedding layers for language models.
+#
+# Key components:
+#   - VocabParallelEmbedding: Splits vocabulary across TP ranks
+#   - ParallelLMHead: Language model head with all_gather for logits
+#
+# Tensor Parallelism Strategy:
+#   - Vocabulary dimension split across TP ranks (each rank owns vocab_size/tp_size tokens)
+#   - Each rank only handles indices within its vocab range
+#   - all_reduce combines partial embeddings from all ranks
+#   - For LM head: all_gather collects full logits from all ranks
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import Dict
@@ -9,6 +25,21 @@ from minisgl.distributed import DistributedCommunicator, get_tp_info
 from minisgl.utils import divide_up, nvtx_annotate
 
 from .base import BaseOP
+
+
+# =============================================================================
+# VocabParallelEmbedding - Vocabulary-Parallel Embedding Layer
+# =============================================================================
+# Splits the vocabulary dimension across TP ranks for efficient embedding lookup.
+# Each TP rank is responsible for a contiguous subset of vocabulary tokens.
+#
+# Tensor Parallelism Strategy:
+#   - Vocabulary split: vocab_size divided by tp_size (rounded up)
+#   - Each rank stores embedding weight for its vocab subset
+#   - Indices outside rank's range are masked out
+#   - all_reduce combines embeddings from all ranks
+#   - NVTX annotation for profiling embedding computation
+# =============================================================================
 
 
 class VocabParallelEmbedding(BaseOP):
@@ -40,6 +71,21 @@ class VocabParallelEmbedding(BaseOP):
         )
 
         return self._comm.all_reduce(y) if self.tp_size > 1 else y
+
+
+# =============================================================================
+# ParallelLMHead - Language Model Head with Logit Distribution
+# =============================================================================
+# Language model head that computes logits for next-token prediction.
+# Supports tied embeddings (sharing weights with input embedding layer).
+#
+# Tensor Parallelism Strategy:
+#   - Logits computed locally for rank's vocab subset
+#   - all_gather collects logits from all ranks
+#   - For batch_size=1: direct concatenation of logits
+#   - For batch_size>1: reshape and concatenate along vocab dimension
+#   - Final output truncated to actual vocab_size (excluding padding)
+# =============================================================================
 
 
 class ParallelLMHead(VocabParallelEmbedding):

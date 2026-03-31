@@ -1,8 +1,40 @@
+# =============================================================================
+# registry.py - Generic Registry for Pluggable Backends
+# =============================================================================
+#
+# This module provides a generic Registry[T] class for registering and
+# retrieving pluggable backend implementations. It uses a decorator pattern
+# to allow clean registration of named components.
+#
+# Key features:
+#   - Type-safe generic registry (Registry[T])
+#   - Decorator-based registration: @registry.register("name")
+#   - Dictionary-style access: registry["name"]
+#   - Duplicate registration detection with clear error messages
+#
+# Usage in minisgl:
+#   - attention/: Registers attention backends (FlashAttention, FlashInfer)
+#   - kvcache/: Registers KV cache implementations (RadixCache, etc.)
+#   - Allows runtime selection of backends via configuration
+#
+# Example:
+#   attention_registry = Registry("attention backend")
+#
+#   @attention_registry.register("flash_attn")
+#   class FlashAttentionBackend:
+#       ...
+#
+#   backend = attention_registry["flash_attn"]
+# =============================================================================
+
 from typing import Callable, Generic, List, TypeVar
 
 T = TypeVar("T")
 
 
+# -----------------------------------------------------------------------------
+# Generic Registry Implementation
+# -----------------------------------------------------------------------------
 class Registry(Generic[T]):
     def __init__(self, type: str):
         self._registry = {}

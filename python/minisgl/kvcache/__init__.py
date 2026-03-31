@@ -1,3 +1,7 @@
+# KVCache registry and factory module.
+# Provides a registry for cache managers and factory functions to create
+# KVCache instances and cache managers. Supports naive and radix-based cache managers.
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
@@ -17,6 +21,8 @@ from .base import (
 )
 
 
+# Cache manager creator protocol and registry.
+# Defines the interface for cache manager creation functions and a registry to store them.
 class CacheManagerCreator(Protocol):
     def __call__(self, device: torch.device) -> BaseCacheManager: ...
 
@@ -24,6 +30,8 @@ class CacheManagerCreator(Protocol):
 SUPPORTED_CACHE_MANAGER = Registry[CacheManagerCreator]("Cache Manager")
 
 
+# Factory function to create a KVCache instance.
+# Currently supports MHA KVCache, with future support for other variants (e.g., MLA).
 def create_kvcache(
     model_config: ModelConfig,
     num_pages: int,
@@ -44,6 +52,8 @@ def create_kvcache(
     )
 
 
+# Cache manager registration.
+# Registers naive and radix cache manager factories.
 @SUPPORTED_CACHE_MANAGER.register("naive")
 def create_naive_cache_manager(device: torch.device):
     from .naive_manager import NaiveCacheManager
@@ -58,6 +68,8 @@ def create_radix_cache_manager(device: torch.device):
     return RadixCacheManager(device=device)
 
 
+# Factory function to create a cache manager by type.
+# Uses the registry to create the appropriate cache manager instance.
 def create_cache_manager(device: torch.device, type: str) -> BaseCacheManager:
     return SUPPORTED_CACHE_MANAGER[type](device)
 

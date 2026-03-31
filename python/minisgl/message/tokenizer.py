@@ -1,3 +1,13 @@
+# =============================================================================
+# Tokenizer Internal Message Types
+# =============================================================================
+# This module defines messages used within the tokenizer process for routing.
+# TokenizeMsg: carries text to be tokenized (from API server)
+# DetokenizeMsg: carries tokens to be detokenized (from scheduler)
+# AbortMsg: signals request abortion
+# These messages enable the tokenizer to handle both tokenization and detokenization
+# in a single process, with proper message routing.
+
 from __future__ import annotations
 
 from dataclasses import dataclass

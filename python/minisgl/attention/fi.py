@@ -1,3 +1,8 @@
+# FlashInfer backend implementation.
+# Provides attention computation using the FlashInfer library, with support for
+# mixed CPU/GPU tensors for performance optimization. Includes CUDA graph capture
+# support and handles both prefill and decode operations.
+
 from __future__ import annotations
 
 import math
@@ -25,6 +30,7 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# Helper to compute the next power of 2 greater than or equal to n.
 def _next_power_of_2(n: int) -> int:
     if n <= 1:
         return 1
@@ -34,6 +40,8 @@ def _next_power_of_2(n: int) -> int:
 logger = init_logger(__name__)
 
 
+# CUDA graph capture data for FlashInfer backend.
+# Provides aliases for page_table and seq_lens tensors used by FlashInfer.
 @dataclass
 class FICaptureData(BaseCaptureData):
     @property
@@ -45,6 +53,9 @@ class FICaptureData(BaseCaptureData):
         return self.page_table
 
 
+# FlashInfer metadata for a single batch.
+# Contains mixed CPU/GPU tensors for optimal performance, with CPU tensors for planning
+# and GPU tensors for computation.
 @dataclass
 class FIMetadata(BaseAttnMetadata):
     # fmt: off
@@ -83,6 +94,8 @@ class FIMetadata(BaseAttnMetadata):
         return self.cu_seqlens_q_gpu[1 : 1 + bs] - 1
 
 
+# Main FlashInfer backend implementation.
+# Manages FlashInfer wrappers for prefill/decode, metadata preparation, and CUDA graph capture.
 class FlashInferBackend(BaseAttnBackend):
     def __init__(
         self,

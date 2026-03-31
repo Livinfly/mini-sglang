@@ -1,3 +1,24 @@
+# =============================================================================
+# Llama Model Implementation
+# =============================================================================
+# This module implements the Llama architecture for causal language modeling.
+# Architecture hierarchy:
+#   LlamaForCausalLM (top-level model)
+#     └── LlamaModel (transformer backbone)
+#         ├── embed_tokens (token embeddings)
+#         ├── layers: List[LlamaDecoderLayer]
+#         │   ├── input_layernorm (RMSNorm)
+#         │   ├── self_attn (RopeAttn with RoPE)
+#         │   ├── post_attention_layernorm (RMSNorm)
+#         │   └── mlp (GatedMLP with SwiGLU)
+#         └── norm (final RMSNorm)
+#     └── lm_head (output projection)
+#
+# Uses shared components from models/utils.py:
+#   - GatedMLP: SwiGLU activation (gate * up, then down)
+#   - RopeAttn: Multi-head attention with RoPE applied to Q and K
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple
@@ -15,6 +36,9 @@ if TYPE_CHECKING:
     from .config import ModelConfig
 
 
+# =============================================================================
+# Decoder Layer
+# =============================================================================
 class LlamaDecoderLayer(BaseOP):
     def __init__(self, config: ModelConfig, layer_id: int):
         self.self_attn = LlamaAttn(config, layer_id)
@@ -43,6 +67,9 @@ class LlamaDecoderLayer(BaseOP):
         return x, residual
 
 
+# =============================================================================
+# Transformer Backbone
+# =============================================================================
 class LlamaModel(BaseOP):
     def __init__(self, config: ModelConfig):
         self.embed_tokens = VocabParallelEmbedding(
@@ -65,6 +92,9 @@ class LlamaModel(BaseOP):
         return self.norm.forward(x, residual)[0]
 
 
+# =============================================================================
+# Causal Language Model
+# =============================================================================
 class LlamaForCausalLM(BaseLLMModel):
     def __init__(self, config: ModelConfig):
         self.model = LlamaModel(config)

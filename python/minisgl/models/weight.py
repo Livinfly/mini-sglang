@@ -1,3 +1,19 @@
+# =============================================================================
+# Weight Loading Module
+# =============================================================================
+# This module handles loading model weights from HuggingFace format.
+# Key responsibilities:
+#   - load_hf_weight(): Main entry point for loading weights from safetensors
+#   - _shard_state_dict(): Splits weights for tensor parallelism (TP)
+#   - _merge_state_dict(): Merges separate q/k/v projections into single qkv,
+#     and gate/up projections into gate_up for efficiency
+#
+# Weight sharding for TP:
+#   - q_proj, k_proj, v_proj, gate_proj, up_proj: Split along dim 0 (output)
+#   - o_proj, down_proj: Split along dim 1 (input)
+#   - lm_head, embed_tokens: Split vocabulary dimension
+# =============================================================================
+
 from __future__ import annotations
 
 import glob
@@ -12,11 +28,17 @@ from minisgl.utils import divide_up
 from tqdm.asyncio import tqdm
 
 
+# =============================================================================
+# Utility Classes
+# =============================================================================
 class DisabledTqdm(tqdm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs, disable=True)
 
 
+# =============================================================================
+# Weight Sharding for Tensor Parallelism
+# =============================================================================
 def _shard_state_dict(state_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
     shard_state_dict: Dict[str, torch.Tensor] = {}
     tp_info = get_tp_info()
@@ -49,6 +71,9 @@ def _shard_state_dict(state_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Te
     return shard_state_dict
 
 
+# =============================================================================
+# Weight Merging for Efficient Computation
+# =============================================================================
 def _merge_state_dict(state_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
     filtered_state_dict: Dict[str, torch.Tensor] = {}
     for key in list(state_dict.keys()):
@@ -75,6 +100,9 @@ def _merge_state_dict(state_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Te
     return filtered_state_dict
 
 
+# =============================================================================
+# Main Weight Loading Function
+# =============================================================================
 def load_hf_weight(model_path: str, device: torch.device) -> Dict[str, torch.Tensor]:
     if os.path.isdir(model_path):
         hf_folder = model_path

@@ -1,3 +1,14 @@
+# =============================================================================
+# FastAPI API Server Implementation
+# =============================================================================
+# This module implements the HTTP API server using FastAPI. It provides:
+# - OpenAI-compatible /v1/chat/completions endpoint
+# - Custom /generate endpoint for simpler text generation
+# - /v1/models endpoint for model listing
+# - Interactive shell mode for command-line chat
+# The FrontendManager class manages request/response flow via ZMQ queues
+# to communicate with tokenizer and scheduler processes.
+
 from __future__ import annotations
 
 import asyncio
@@ -30,6 +41,8 @@ from .args import ServerArgs
 
 logger = init_logger(__name__, "FrontendAPI")
 
+# Global state management
+# The FrontendManager instance is stored globally for access across endpoints
 _GLOBAL_STATE = None
 
 
@@ -39,6 +52,7 @@ def get_global_state() -> FrontendManager:
     return _GLOBAL_STATE
 
 
+# Helper function to extract UserReply messages from batched messages
 def _unwrap_msg(msg: BaseFrontendMsg) -> List[UserReply]:
     if isinstance(msg, BatchFrontendMsg):
         result = []
@@ -48,6 +62,13 @@ def _unwrap_msg(msg: BaseFrontendMsg) -> List[UserReply]:
         return result
     assert isinstance(msg, UserReply)
     return [msg]
+
+
+# =============================================================================
+# Pydantic Models for API Request/Response
+# =============================================================================
+# These models define the structure of HTTP request and response bodies.
+# They provide automatic validation and documentation via FastAPI.
 
 
 class GenerateRequest(BaseModel):
@@ -94,6 +115,18 @@ class ModelCard(BaseModel):
 class ModelList(BaseModel):
     object: str = "list"
     data: List[ModelCard] = Field(default_factory=list)
+
+
+# =============================================================================
+# Frontend Request Manager
+# =============================================================================
+# The FrontendManager coordinates communication between the HTTP API and the
+# tokenizer/scheduler processes via ZMQ queues. It manages:
+# - User request tracking with unique IDs
+# - Asynchronous message sending and receiving
+# - Response streaming for incremental token generation
+# - Request abortion handling
+# - Event-based synchronization for async operations
 
 
 @dataclass
@@ -199,6 +232,14 @@ class FrontendManager:
         self.recv_tokenizer.stop()
 
 
+# =============================================================================
+# FastAPI Application Setup
+# =============================================================================
+# The FastAPI application is configured with a lifespan context manager for
+# proper resource cleanup. The app provides OpenAI-compatible endpoints
+# and handles streaming responses via Server-Sent Events (SSE).
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
@@ -209,6 +250,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="MiniSGL API Server", version="0.0.1", lifespan=lifespan)
+
+
+# =============================================================================
+# API Endpoints
+# =============================================================================
+# These endpoints provide the HTTP API for language model inference.
+# They all use the global FrontendManager to communicate with backend processes.
 
 
 @app.post("/generate")
@@ -330,6 +378,14 @@ async def async_input(prompt=""):
     return await loop.run_in_executor(None, lambda: input(prompt))
 
 
+# =============================================================================
+# Interactive Shell Mode
+# =============================================================================
+# The shell() function provides an interactive command-line interface for chat.
+# It uses prompt_toolkit for input handling with command completion and
+# maintains conversation history. It supports /exit and /reset commands.
+
+
 async def shell():
     commands = ["/exit", "/reset"]
     completer = WordCompleter(commands)
@@ -391,6 +447,14 @@ async def shell():
         parent = psutil.Process()
         for child in parent.children(recursive=True):
             child.kill()
+
+
+# =============================================================================
+# Main Server Entry Point
+# =============================================================================
+# This function initializes the global FrontendManager, starts backend processes
+# via the provided callback, and runs either the HTTP server (uvicorn) or
+# interactive shell mode. It sets up ZMQ queues for inter-process communication.
 
 
 def run_api_server(config: ServerArgs, start_backend: Callable[[], None], run_shell: bool) -> None:

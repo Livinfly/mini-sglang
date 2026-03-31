@@ -1,3 +1,7 @@
+# Abstract base classes for KVCache and cache management.
+# Defines the core interfaces for key-value caches, cache managers, and cache handles.
+# Includes BaseKVCache for storage, BaseCacheManager for allocation, and SizeInfo for capacity.
+
 from __future__ import annotations
 
 import enum
@@ -8,6 +12,8 @@ from typing import NamedTuple, Tuple
 import torch
 
 
+# Abstract base class for key-value caches.
+# Defines the interface for storing and retrieving key-value pairs per layer.
 class BaseKVCache(ABC):
     """
     Base class for key-value caches.
@@ -38,16 +44,22 @@ class BaseKVCache(ABC):
     def num_layers(self) -> int: ...
 
 
+# Memory layout enum for KVCache storage.
+# Supports LayerFirst (layers contiguous) and PageFirst (pages contiguous) layouts.
 class KVCacheLayout(enum.Enum):
     LayerFirst = enum.auto()
     PageFirst = enum.auto()
 
 
+# Base class for cache handles.
+# Represents a cached prefix with its length; used for locking and reference counting.
 @dataclass(frozen=True)
 class BaseCacheHandle(ABC):
     cached_len: int
 
 
+# Size information for cache capacity.
+# Tracks evictable and protected cache sizes, with total size property.
 class SizeInfo(NamedTuple):
     evictable_size: int
     protected_size: int
@@ -57,6 +69,8 @@ class SizeInfo(NamedTuple):
         return self.evictable_size + self.protected_size
 
 
+# Abstract base class for cache managers.
+# Defines the interface for prefix matching, insertion, eviction, and cache integrity checks.
 class BaseCacheManager(ABC):
     @abstractmethod
     def match_prefix(self, input_ids: torch.Tensor) -> Tuple[BaseCacheHandle, torch.Tensor]:

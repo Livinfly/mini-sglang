@@ -1,3 +1,11 @@
+# =============================================================================
+# Offline LLM Inference Implementation
+# =============================================================================
+# This module implements the LLM class for offline batch inference. It wraps
+# the Scheduler to provide a simple interface for generating text without
+# running a server. The LLM class handles tokenization, scheduling, and
+# detokenization internally, returning generated text directly.
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,10 +23,12 @@ from minisgl.message import (
 from minisgl.scheduler import Scheduler, SchedulerConfig
 
 
+# Exception to signal that all requests have been processed
 class RequestAllFinished(Exception):
     pass
 
 
+# Dataclass to track the status of a single request
 @dataclass
 class RequestStatus:
     uid: int
@@ -26,6 +36,9 @@ class RequestStatus:
     output_ids: List[int]
 
 
+# Main LLM class for offline batch inference
+# Wraps the Scheduler to provide a simple interface for text generation
+# without running a full API server
 class LLM(Scheduler):
     def __init__(self, model_path: str, dtype: torch.dtype = torch.bfloat16, **kwargs):
         config = SchedulerConfig(

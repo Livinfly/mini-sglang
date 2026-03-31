@@ -1,3 +1,9 @@
+# Attention backend registry and factory module.
+# This module provides a registry for attention backends and a factory function
+# to create attention backend instances based on configuration and hardware capabilities.
+# It supports multiple backends including FlashAttention (fa) and FlashInfer (fi),
+# and can combine them into a HybridBackend for different prefill/decode phases.
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
@@ -14,6 +20,8 @@ if TYPE_CHECKING:
 logger = init_logger(__name__)
 
 
+# Backend creator protocol and registry.
+# Defines the interface for backend creation functions and a registry to store them.
 class BackendCreator(Protocol):
     def __call__(
         self, config: ModelConfig, kvcache: BaseKVCache, page_table: torch.Tensor
@@ -23,6 +31,8 @@ class BackendCreator(Protocol):
 SUPPORTED_ATTENTION_BACKENDS = Registry[BackendCreator]("Attention Backend")
 
 
+# Auto backend resolution based on GPU architecture.
+# Selects the best backend (fa, fi, or hybrid) based on compute capability.
 def resolve_auto_backend(config: ModelConfig) -> str:
     """Determine the best attention backend based on the GPU architecture and model."""
     if is_sm100_supported():  # blackwell
@@ -47,6 +57,8 @@ def create_fa_backend(config: ModelConfig, kvcache: BaseKVCache, page_table: tor
     return FlashAttentionBackend(config, kvcache, page_table)
 
 
+# Backend validation.
+# Ensures the requested backend is supported and correctly formatted.
 def validate_backend(backend: str):
     if backend != "auto":
         required_backends = backend.split(",") if "," in backend else [backend]
@@ -61,6 +73,8 @@ def validate_backend(backend: str):
     return backend
 
 
+# Backend factory.
+# Creates the appropriate attention backend instance, including hybrid configurations.
 def create_attention_backend(
     backend: str,
     config: ModelConfig,

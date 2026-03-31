@@ -1,3 +1,16 @@
+# =============================================================================
+# Engine Configuration Module
+# =============================================================================
+# This module defines the engine configuration dataclass that extends model
+# configuration with engine-specific settings.
+# Key responsibilities:
+#   - EngineConfig: Master configuration for the inference engine
+#   - Holds settings for: model path, dtype, TP info, CUDA graph batch sizes,
+#     memory ratio, page size, distributed timeout, etc.
+#   - Provides cached properties for HF config and ModelConfig
+#   - Computes derived properties like max_seq_len and distributed address
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +25,9 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# =============================================================================
+# Engine Configuration Dataclass
+# =============================================================================
 @dataclass(frozen=True)
 class EngineConfig:
     model_path: str
@@ -29,6 +45,9 @@ class EngineConfig:
     max_seq_len_override: int | None = None
     num_page_override: int | None = None  # if not None, will override the number of pages
 
+    # =========================================================================
+    # Cached Properties - Lazy-loaded from HuggingFace model
+    # =========================================================================
     @cached_property
     def hf_config(self):
         return cached_load_hf_config(self.model_path)
@@ -39,6 +58,9 @@ class EngineConfig:
 
         return ModelConfig.from_hf(self.hf_config)
 
+    # =========================================================================
+    # Computed Properties - Derived from model configuration
+    # =========================================================================
     @property
     def max_seq_len(self) -> int:
         if self.max_seq_len_override is not None:

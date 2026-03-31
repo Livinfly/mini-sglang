@@ -1,3 +1,7 @@
+# Radix tree-based cache manager implementation.
+# Provides prefix sharing using a radix tree structure for efficient cache reuse.
+# Supports eviction based on LRU timestamps and reference counting.
+
 from __future__ import annotations
 
 import heapq
@@ -10,6 +14,8 @@ import torch
 from .base import BaseCacheHandle, BaseCacheManager, SizeInfo
 
 
+# Node in the radix tree.
+# Stores key-value pairs, children nodes, and metadata for prefix matching and eviction.
 class RadixTreeNode:
     counter: int = 0
 
@@ -79,11 +85,15 @@ class RadixTreeNode:
         return self.timestamp < other.timestamp
 
 
+# Cache handle for radix manager.
+# Associates a cache length with the corresponding radix tree node.
 @dataclass(frozen=True)
 class RadixCacheHandle(BaseCacheHandle):
     node: RadixTreeNode
 
 
+# Radix tree-based cache manager.
+# Manages prefix sharing using a radix tree, with LRU eviction and reference counting.
 class RadixCacheManager(BaseCacheManager):
     def __init__(self, device: torch.device):
         self.device = device
@@ -166,9 +176,9 @@ class RadixCacheManager(BaseCacheManager):
     def evict(self, size: int) -> torch.Tensor:
         if size == 0:
             return self.empty_tensor
-        assert (
-            size <= self.evictable_size
-        ), f"Cannot evict {size}, only {self.evictable_size} is evictable"
+        assert size <= self.evictable_size, (
+            f"Cannot evict {size}, only {self.evictable_size} is evictable"
+        )
 
         leave_nodes = self._collect_leave_nodes_for_evict()
         heapq.heapify(leave_nodes)
@@ -176,9 +186,9 @@ class RadixCacheManager(BaseCacheManager):
         evicted_size = 0
 
         while evicted_size < size:
-            assert (
-                leave_nodes
-            ), f"Cannot evict enough cache, need {size}, only {evicted_size} evicted"
+            assert leave_nodes, (
+                f"Cannot evict enough cache, need {size}, only {evicted_size} evicted"
+            )
             node = heapq.heappop(leave_nodes)
             assert node.ref_count == 0 and node.is_leaf() and not node.is_root()
             evicted_size += node.length

@@ -1,3 +1,7 @@
+# Distributed communication module.
+# Re-exports key components for distributed tensor parallelism, including
+# DistributedInfo, DistributedCommunicator, and utility functions.
+
 from .impl import DistributedCommunicator, destroy_distributed, enable_pynccl_distributed
 from .info import DistributedInfo, get_tp_info, set_tp_info, try_get_tp_info
 

@@ -1,3 +1,8 @@
+# Distributed communication implementation with plugin stack.
+# Provides abstract DistributedImpl interface and concrete implementations:
+# TorchDistributedImpl (using torch.distributed) and PyNCCLDistributedImpl (using PyNCCL).
+# DistributedCommunicator manages a stack of plugins for flexible communication.
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -12,6 +17,8 @@ if TYPE_CHECKING:
     from minisgl.kernel import PyNCCLCommunicator
 
 
+# Abstract base class for distributed communication implementations.
+# Defines all_reduce and all_gather interfaces.
 @dataclass
 class DistributedImpl(ABC):
     @abstractmethod
@@ -21,6 +28,8 @@ class DistributedImpl(ABC):
     def all_gather(self, x: torch.Tensor) -> torch.Tensor: ...
 
 
+# Distributed implementation using torch.distributed.
+# Implements all_reduce and all_gather using PyTorch's built-in distributed ops.
 @dataclass
 class TorchDistributedImpl(DistributedImpl):
     def all_reduce(self, x: torch.Tensor) -> torch.Tensor:
@@ -41,6 +50,8 @@ class TorchDistributedImpl(DistributedImpl):
         return out
 
 
+# Distributed implementation using PyNCCL.
+# Wraps a PyNCCLCommunicator for high-performance all_reduce and all_gather operations.
 @dataclass
 class PyNCCLDistributedImpl(DistributedImpl):
     comm: PyNCCLCommunicator
@@ -60,6 +71,8 @@ class PyNCCLDistributedImpl(DistributedImpl):
         return result
 
 
+# Main distributed communicator with plugin stack.
+# Manages a list of DistributedImpl plugins, using the last one for operations.
 class DistributedCommunicator:
     plugins: List[DistributedImpl] = [TorchDistributedImpl()]
 
@@ -70,6 +83,8 @@ class DistributedCommunicator:
         return self.plugins[-1].all_gather(x)
 
 
+# Function to enable PyNCCL distributed communication.
+# Initializes PyNCCL and adds a PyNCCLDistributedImpl plugin to the stack.
 def enable_pynccl_distributed(
     tp_info: DistributedInfo, tp_cpu_group: torch.distributed.ProcessGroup, max_bytes: int
 ) -> None:
@@ -90,6 +105,8 @@ def enable_pynccl_distributed(
     DistributedCommunicator.plugins.append(PyNCCLDistributedImpl(comm))
 
 
+# Function to destroy all distributed communication plugins.
+# Clears the plugin stack, releasing resources.
 def destroy_distributed() -> None:
     """
     Destroy all the distributed communication plugins.

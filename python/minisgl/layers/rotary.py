@@ -1,3 +1,20 @@
+# =============================================================================
+# rotary.py - Rotary Position Embedding (RoPE) for MiniSGLang
+# =============================================================================
+# This file implements Rotary Position Embedding (RoPE), a popular position
+# encoding method used in modern LLMs like LLaMA, Mistral, etc.
+#
+# Key components:
+#   - RotaryEmbedding: Core RoPE implementation using flashinfer
+#   - get_rope(): Factory function with LRU caching for efficient reuse
+#   - Support for LLaMA3-style rope scaling (frequency adjustment)
+#
+# Tensor Parallelism Strategy:
+#   - RoPE is applied locally on each TP rank (no communication needed)
+#   - Position embeddings computed independently per head
+#   - Parameters (cos/sin cache) replicated across all ranks
+# =============================================================================
+
 from __future__ import annotations
 
 import math
@@ -7,6 +24,20 @@ from typing import Any, Callable, Dict, Tuple
 import torch
 
 from .base import StateLessOP
+
+
+# =============================================================================
+# RotaryEmbedding - Core RoPE Implementation
+# =============================================================================
+# Implements Rotary Position Embedding using precomputed cos/sin cache.
+# RoPE rotates query and key vectors by position-dependent angles.
+#
+# Key features:
+#   - Precomputes cos/sin cache for all positions up to max_position
+#   - Uses flashinfer.apply_rope_with_cos_sin_cache_inplace for efficiency
+#   - Supports optional post-processing for rope scaling (e.g., LLaMA3)
+#   - Valid head sizes: 64, 128, 256, 512 (flashinfer requirement)
+# =============================================================================
 
 
 class RotaryEmbedding(StateLessOP):
@@ -52,6 +83,19 @@ class RotaryEmbedding(StateLessOP):
         return query, key
 
 
+# =============================================================================
+# _get_rope - Internal Factory with Scaling Support
+# =============================================================================
+# Internal function that creates RotaryEmbedding with optional rope scaling.
+# Supports LLaMA3-style scaling with frequency adjustment based on wavelength.
+#
+# Scaling strategy for LLaMA3:
+#   - High frequency: kept as-is (wavelength < original_max/high_freq_factor)
+#   - Low frequency: scaled down (wavelength > original_max/low_freq_factor)
+#   - Middle frequency: smooth interpolation between high and low
+# =============================================================================
+
+
 def _get_rope(
     head_dim: int,
     rotary_dim: int,
@@ -93,9 +137,30 @@ def _get_rope(
 _ROPE_DEVICE: torch.device | None = None
 
 
+# =============================================================================
+# set_rope_device - Set Device for RoPE Initialization
+# =============================================================================
+# When using meta device for model initialization, RoPE cannot be created on meta.
+# This function sets the target device for RoPE creation.
+# =============================================================================
+
+
 def set_rope_device(device: torch.device):
     global _ROPE_DEVICE
     _ROPE_DEVICE = device
+
+
+# =============================================================================
+# get_rope - Cached Factory Function for RoPE
+# =============================================================================
+# Public factory function that creates and caches RotaryEmbedding instances.
+# LRU cache ensures same configuration reuses same RoPE object (memory efficient).
+#
+# Features:
+#   - Caches RoPE by configuration (head_dim, rotary_dim, max_position, base)
+#   - Handles meta device by using explicit device from set_rope_device()
+#   - Converts rope_scaling tuple to dict for internal use
+# =============================================================================
 
 
 @lru_cache()

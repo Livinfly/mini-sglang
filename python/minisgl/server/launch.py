@@ -1,3 +1,14 @@
+# =============================================================================
+# Server Launch Orchestration
+# =============================================================================
+# This module provides the main entry point for starting the MiniSGL server.
+# The launch_server() function coordinates the startup of multiple processes:
+# - Scheduler processes for each tensor parallel rank
+# - Tokenizer processes for request tokenization
+# - Detokenizer process for response detokenization
+# - API server process for handling HTTP requests
+# It uses multiprocessing with spawn method and manages inter-process synchronization.
+
 from __future__ import annotations
 
 import logging
@@ -11,6 +22,15 @@ from minisgl.utils import init_logger
 
 if TYPE_CHECKING:
     from .args import ServerArgs
+
+
+# =============================================================================
+# Scheduler Process Entry Point
+# =============================================================================
+# This function runs in a separate process for each tensor parallel rank.
+# It initializes the Scheduler with the given configuration, synchronizes
+# with other ranks, and enters the main scheduling loop. The process sends
+# an acknowledgment via the queue when ready and handles graceful shutdown.
 
 
 def _run_scheduler(args: ServerArgs, ack_queue: mp.Queue[str]) -> None:
@@ -37,12 +57,33 @@ def _run_scheduler(args: ServerArgs, ack_queue: mp.Queue[str]) -> None:
             scheduler.shutdown()
 
 
+# =============================================================================
+# Main Server Launch Function
+# =============================================================================
+# This is the primary entry point for starting the MiniSGL server. It:
+# 1. Parses command-line arguments into ServerArgs
+# 2. Defines a function to start all subprocesses (schedulers, tokenizers)
+# 3. Launches the API server which will call the subprocess starter
+# 4. Handles shell mode for interactive chat
+# The function coordinates the entire multi-process server startup sequence.
+
+
 def launch_server(run_shell: bool = False) -> None:
     from .api_server import run_api_server
     from .args import parse_args
 
     server_args, run_shell = parse_args(sys.argv[1:], run_shell)
     logger = init_logger(__name__, "initializer")
+
+    # =========================================================================
+    # Subprocess Initialization Function
+    # =========================================================================
+    # This nested function is called by the API server to start all worker
+    # processes. It uses multiprocessing to spawn:
+    # - Scheduler processes (one per tensor parallel rank)
+    # - Detokenizer process (single process for response detokenization)
+    # - Tokenizer processes (configurable number for request tokenization)
+    # It uses an acknowledgment queue to wait until all processes are ready.
 
     def start_subprocess() -> None:
         import multiprocessing as mp

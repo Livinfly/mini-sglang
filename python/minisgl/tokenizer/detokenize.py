@@ -1,3 +1,14 @@
+# =============================================================================
+# Incremental Token Detokenization
+# =============================================================================
+# This module implements incremental detokenization for streaming text generation.
+# It converts token IDs back to text while handling:
+# - Partial character sequences (UTF-8 continuation)
+# - CJK character detection for proper spacing
+# - Incremental output for streaming responses
+# - State management for multi-turn conversations
+# The DetokenizeManager maintains decode state per user for efficient streaming.
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,6 +22,7 @@ from minisgl.message import DetokenizeMsg
 # Borrowed from sglang
 
 
+# Helper function to detect CJK characters for proper text spacing
 def _is_chinese_char(cp: int):
     """Checks whether CP is the codepoint of a CJK character."""
     # This defines a "chinese character" as anything in the CJK Unicode block:
@@ -55,6 +67,7 @@ def find_printable_text(text: str):
         return text[: text.rfind(" ") + 1]
 
 
+# Dataclass to track incremental decoding state for a single user
 @dataclass
 class DecodeStatus:
     decoded_ids: List[int]
@@ -64,6 +77,9 @@ class DecodeStatus:
     sent_offset: int  # length of sent out string
 
 
+# Manager class for incremental token detokenization
+# Maintains per-user decode state and handles streaming text generation
+# with proper handling of partial sequences and CJK characters
 class DetokenizeManager:
     def __init__(self, tokenizer: LlamaTokenizer) -> None:
         # uid -> DecodeStatus

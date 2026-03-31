@@ -1,3 +1,25 @@
+# =============================================================================
+# __init__.py - Utils Package Public Interface
+# =============================================================================
+#
+# This file re-exports all public symbols from submodules, providing a single
+# import point for the utils package. All public utilities are accessible via:
+#
+#   from minisgl.utils import init_logger, Registry, ZmqPushQueue, ...
+#
+# Exported symbols:
+#   - Logging: init_logger
+#   - Architecture detection: is_arch_supported, is_sm_sm90_supported, is_sm100_supported
+#   - HuggingFace: cached_load_hf_config
+#   - Math utilities: divide_even, divide_up, divide_down
+#   - Sentinel: UNSET, Unset
+#   - Decorators: call_if_main
+#   - PyTorch: torch_dtype, nvtx_annotate
+#   - Registry: Registry
+#   - IPC queues: ZmqPushQueue, ZmqPullQueue, ZmqPubQueue, ZmqSubQueue,
+#                 ZmqAsyncPushQueue, ZmqAsyncPullQueue
+# =============================================================================
+
 from .arch import is_arch_supported, is_sm90_supported, is_sm100_supported
 from .hf import cached_load_hf_config
 from .logger import init_logger

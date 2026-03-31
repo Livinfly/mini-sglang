@@ -1,3 +1,8 @@
+# Abstract base classes for attention backends.
+# Defines the core interfaces for attention metadata and backend implementations.
+# Includes BaseAttnMetadata for batch metadata, BaseAttnBackend for forward pass,
+# and HybridBackend for combining prefill/decode backends.
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -9,6 +14,8 @@ if TYPE_CHECKING:
     from minisgl.core import Batch
 
 
+# Abstract base class for attention metadata.
+# Contains per-batch metadata required for attention computation, such as positions.
 @dataclass
 class BaseAttnMetadata(ABC):
     positions: torch.Tensor
@@ -17,6 +24,8 @@ class BaseAttnMetadata(ABC):
     def get_last_indices(self, bs: int) -> torch.Tensor: ...
 
 
+# Abstract base class for attention backend implementations.
+# Defines the interface for forward pass, metadata preparation, and CUDA graph capture/replay.
 class BaseAttnBackend(ABC):
     @abstractmethod
     def forward(
@@ -36,6 +45,8 @@ class BaseAttnBackend(ABC):
     def prepare_for_replay(self, batch: Batch) -> None: ...
 
 
+# Hybrid backend combining separate prefill and decode backends.
+# Routes operations to the appropriate backend based on batch phase.
 class HybridBackend(BaseAttnBackend):
     def __init__(
         self,

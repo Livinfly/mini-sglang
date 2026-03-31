@@ -1,3 +1,7 @@
+# FlashAttention backend implementation using sgl_kernel.
+# Provides FlashAttention v3 (FA3) support for Hopper GPUs, with CUDA graph capture support.
+# Uses FACaptureData for graph capture buffers and FAMetadata for batch metadata.
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -14,11 +18,15 @@ if TYPE_CHECKING:
     from minisgl.models import ModelConfig
 
 
+# CUDA graph capture data for FlashAttention backend.
+# Stores pre-allocated tensors for graph capture and replay.
 @dataclass
 class FACaptureData(BaseCaptureData):
     pass
 
 
+# FlashAttention metadata for a single batch.
+# Contains sequence length tensors (CPU/GPU) and page table views for paged attention.
 @dataclass
 class FAMetadata(BaseAttnMetadata):
     cu_seqlens_k: torch.Tensor
@@ -36,6 +44,8 @@ class FAMetadata(BaseAttnMetadata):
         return self.cu_seqlens_q[1 : 1 + bs] - 1
 
 
+# Main FlashAttention backend implementation.
+# Handles metadata preparation, forward pass, and CUDA graph capture/replay.
 class FlashAttentionBackend(BaseAttnBackend):
     def __init__(self, config: ModelConfig, kvcache: BaseKVCache, page_table: torch.Tensor):
         self.config = config
@@ -141,6 +151,8 @@ class FlashAttentionBackend(BaseAttnBackend):
         self.capture.page_table[:bs, : metadata.max_seqlen_k].copy_(metadata.page_table)
 
 
+# Low-level FlashAttention implementation using sgl_kernel.
+# Calls flash_attn_with_kvcache with the given parameters.
 def _fa_sgl_impl(
     q: torch.Tensor,
     k_cache: torch.Tensor,

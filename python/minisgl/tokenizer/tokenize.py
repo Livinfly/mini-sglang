@@ -1,3 +1,11 @@
+# =============================================================================
+# Text Tokenization Manager
+# =============================================================================
+# This module implements the TokenizeManager class, which converts text prompts
+# into token IDs using a HuggingFace tokenizer. It supports both raw text and
+# chat message formats (using apply_chat_template). The tokenized output is
+# returned as PyTorch tensors for downstream processing by the scheduler.
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, List
@@ -9,6 +17,9 @@ if TYPE_CHECKING:
     from transformers import LlamaTokenizer
 
 
+# Tokenization manager class
+# Handles conversion of text prompts to token IDs using HuggingFace tokenizer
+# Supports both plain text and chat message formats
 class TokenizeManager:
     def __init__(self, tokenizer: LlamaTokenizer) -> None:
         self.tokenizer = tokenizer

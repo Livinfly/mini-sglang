@@ -1,3 +1,12 @@
+# =============================================================================
+# Tokenizer Worker Process
+# =============================================================================
+# This module implements the tokenize_worker function, which runs as a separate
+# process to handle text tokenization and detokenization. It uses ZMQ queues
+# to receive messages from the API server (via tokenizer address) and sends
+# results to either the scheduler (for tokenization) or back to the API server
+# (for detokenization). It supports batching multiple messages for efficiency.
+
 from __future__ import annotations
 
 import multiprocessing as mp
@@ -20,10 +29,21 @@ from minisgl.utils import ZmqPullQueue, ZmqPushQueue, init_logger
 from transformers import AutoTokenizer, LlamaTokenizer
 
 
+# Helper function to extract individual messages from batched messages
 def _unwrap_msg(msg: BaseTokenizerMsg) -> List[BaseTokenizerMsg]:
     if isinstance(msg, BatchTokenizerMsg):
         return msg.data
     return [msg]
+
+
+# =============================================================================
+# Main Tokenizer Worker Function
+# =============================================================================
+# This function runs in a separate process and manages both tokenization and
+# detokenization. It loads the HuggingFace tokenizer, sets up ZMQ queues for
+# communication, and enters a message processing loop. It routes messages to
+# either TokenizeManager (text→tokens) or DetokenizeManager (tokens→text)
+# based on message type.
 
 
 @torch.inference_mode()

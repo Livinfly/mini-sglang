@@ -1,3 +1,36 @@
+# =============================================================================
+# mp.py - ZMQ-based Message Queues for Inter-Process Communication (IPC)
+# =============================================================================
+#
+# This module provides ZMQ-based message queues for inter-process communication
+# in a distributed inference system. It supports two communication patterns:
+#
+# 1. Push/Pull (Point-to-Point):
+#    - ZmqPushQueue/ZmqPullQueue: Synchronous unidirectional data flow
+#    - ZmqAsyncPushQueue/ZmqAsyncPullQueue: Async versions
+#    - Used for: tokenized requests between tokenizer and scheduler
+#
+# 2. Pub/Sub (Broadcast):
+#    - ZmqPubQueue/ZmqSubQueue: One-to-many broadcast pattern
+#    - Used for: broadcasting model outputs or control signals
+#
+# All queues use msgpack for serialization and support generic type parameters.
+#
+# Usage:
+#   # Push/Pull pattern
+#   sender = ZmqPushQueue(addr="tcp://*:5555", create=True, encoder=my_encoder)
+#   receiver = ZmqPullQueue(addr="tcp://localhost:5555", create=False, decoder=my_decoder)
+#
+#   # Pub/Sub pattern
+#   publisher = ZmqPubQueue(addr="tcp://*:5556", create=True, encoder=my_encoder)
+#   subscriber = ZmqSubQueue(addr="tcp://localhost:5556", create=False, decoder=my_decoder)
+#
+# Typical usage in minisgl:
+#   - server/ -> tokenizer: Push/Pull for request routing
+#   - tokenizer/ -> scheduler: Push/Pull for tokenized batches
+#   - scheduler/ -> workers: Pub/Sub for broadcast signals
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import Callable, Dict, Generic, TypeVar
@@ -7,6 +40,10 @@ import zmq
 import zmq.asyncio
 
 T = TypeVar("T")
+
+# -----------------------------------------------------------------------------
+# Synchronous Push Queue - Point-to-point sender
+# -----------------------------------------------------------------------------
 
 
 class ZmqPushQueue(Generic[T]):
@@ -30,6 +67,9 @@ class ZmqPushQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# Asynchronous Push Queue - Async point-to-point sender
+# -----------------------------------------------------------------------------
 class ZmqAsyncPushQueue(Generic[T]):
     def __init__(
         self,
@@ -51,6 +91,9 @@ class ZmqAsyncPushQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# Synchronous Pull Queue - Point-to-point receiver
+# -----------------------------------------------------------------------------
 class ZmqPullQueue(Generic[T]):
     def __init__(
         self,
@@ -81,6 +124,9 @@ class ZmqPullQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# Asynchronous Pull Queue - Async point-to-point receiver
+# -----------------------------------------------------------------------------
 class ZmqAsyncPullQueue(Generic[T]):
     def __init__(
         self,
@@ -102,6 +148,9 @@ class ZmqAsyncPullQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# Publish Queue - One-to-many broadcaster
+# -----------------------------------------------------------------------------
 class ZmqPubQueue(Generic[T]):
     def __init__(
         self,
@@ -126,6 +175,9 @@ class ZmqPubQueue(Generic[T]):
         self.context.term()
 
 
+# -----------------------------------------------------------------------------
+# Subscribe Queue - Broadcast receiver
+# -----------------------------------------------------------------------------
 class ZmqSubQueue(Generic[T]):
     def __init__(
         self,

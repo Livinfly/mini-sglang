@@ -1,3 +1,24 @@
+# =============================================================================
+# Qwen3 Model Implementation
+# =============================================================================
+# This module implements the Qwen3 architecture for causal language modeling.
+# Architecture is similar to Llama but with QK normalization (RMSNorm on Q and K).
+#
+# Architecture hierarchy:
+#   Qwen3ForCausalLM (top-level model)
+#     └── Qwen3Model (transformer backbone)
+#         ├── embed_tokens (token embeddings)
+#         ├── layers: List[Qwen3DecoderLayer]
+#         │   ├── input_layernorm (RMSNorm)
+#         │   ├── self_attn (RopeAttn with RoPE + QK norm)
+#         │   ├── post_attention_layernorm (RMSNorm)
+#         │   └── mlp (GatedMLP with SwiGLU)
+#         └── norm (final RMSNorm)
+#     └── lm_head (output projection)
+#
+# Key difference from Llama: has_qk_norm=True in RopeAttn
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple
@@ -15,6 +36,9 @@ if TYPE_CHECKING:
     from .config import ModelConfig
 
 
+# =============================================================================
+# Decoder Layer
+# =============================================================================
 class Qwen3DecoderLayer(BaseOP):
     def __init__(self, config: ModelConfig, layer_id: int):
         self.self_attn = Qwen3Attn(config, layer_id, has_qk_norm=True)
@@ -41,6 +65,9 @@ class Qwen3DecoderLayer(BaseOP):
         return x, residual
 
 
+# =============================================================================
+# Transformer Backbone
+# =============================================================================
 class Qwen3Model(BaseOP):
     def __init__(self, config: ModelConfig):
         self.embed_tokens = VocabParallelEmbedding(
@@ -63,6 +90,9 @@ class Qwen3Model(BaseOP):
         return self.norm.forward(x, residual)[0]
 
 
+# =============================================================================
+# Causal Language Model
+# =============================================================================
 class Qwen3ForCausalLM(BaseLLMModel):
     def __init__(self, config: ModelConfig):
         self.model = Qwen3Model(config)

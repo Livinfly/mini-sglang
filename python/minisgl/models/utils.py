@@ -1,3 +1,16 @@
+# =============================================================================
+# Shared Model Components
+# =============================================================================
+# This module provides reusable building blocks for transformer models.
+# Key components:
+#   - GatedMLP: Feed-forward network with SwiGLU activation
+#     Formula: output = down_proj(silu(gate_proj(x)) * up_proj(x))
+#   - RopeAttn: Multi-head attention with Rotary Position Embeddings (RoPE)
+#     Applies RoPE to Q and K, supports optional QK normalization
+#
+# These components are shared across Llama, Qwen3, and other model architectures.
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -19,6 +32,9 @@ if TYPE_CHECKING:
     import torch
 
 
+# =============================================================================
+# Gated MLP with SwiGLU Activation
+# =============================================================================
 class GatedMLP(BaseOP):
     def __init__(self, config: ModelConfig):
         self.gate_up_proj = LinearColParallelMerged(
@@ -48,6 +64,9 @@ class GatedMLP(BaseOP):
         return self.down_proj.forward(y)
 
 
+# =============================================================================
+# Multi-Head Attention with RoPE
+# =============================================================================
 class RopeAttn(BaseOP):
     def __init__(
         self,

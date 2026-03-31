@@ -1,3 +1,17 @@
+# =============================================================================
+# Sampling Module
+# =============================================================================
+# This module implements token sampling using FlashInfer for efficient
+# GPU-accelerated sampling operations.
+# Key responsibilities:
+#   - BatchSamplingArgs: Holds sampling parameters (temperature, top-k, top-p)
+#     for each request in a batch
+#   - Sampler: Converts logits to sampled tokens using various strategies
+#     (greedy, temperature, top-k, top-p filtering)
+#   - prepare(): Builds sampling args from batch requests
+#   - sample(): Executes sampling on logits tensor
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,6 +24,9 @@ if TYPE_CHECKING:
     from minisgl.core import Batch
 
 
+# =============================================================================
+# Batch Sampling Arguments
+# =============================================================================
 @dataclass
 class BatchSamplingArgs:
     temperatures: torch.Tensor | None
@@ -17,10 +34,16 @@ class BatchSamplingArgs:
     top_p: torch.Tensor | None = None
 
 
+# =============================================================================
+# Helper Functions
+# =============================================================================
 def make_device_tensor(data: List, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
     return torch.tensor(data, dtype=dtype, pin_memory=True).to(device, non_blocking=True)
 
 
+# =============================================================================
+# Sampling Implementation
+# =============================================================================
 def sample_impl(
     logits: torch.Tensor,
     temperatures: torch.Tensor,
@@ -45,11 +68,17 @@ def sample_impl(
     return sampling.top_k_top_p_sampling_from_probs(probs, top_k, top_p)
 
 
+# =============================================================================
+# Sampler Class
+# =============================================================================
 @dataclass
 class Sampler:
     device: torch.device
     vocab_size: int
 
+    # =========================================================================
+    # Prepare Sampling Arguments
+    # =========================================================================
     def prepare(self, batch: Batch) -> BatchSamplingArgs:
         params = [r.sampling_params for r in batch.reqs]
         if all(p.is_greedy for p in params):
@@ -67,6 +96,9 @@ class Sampler:
             top_p = make_device_tensor(top_ps, torch.float32, self.device)
         return BatchSamplingArgs(temperatures, top_k=top_k, top_p=top_p)
 
+    # =========================================================================
+    # Execute Sampling
+    # =========================================================================
     @nvtx_annotate("Sampler")
     def sample(self, logits: torch.Tensor, args: BatchSamplingArgs) -> torch.Tensor:
         with torch.cuda.nvtx.range("Sampler"):

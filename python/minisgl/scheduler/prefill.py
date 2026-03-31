@@ -1,3 +1,35 @@
+###############################################################################
+# prefill.py — Prefill Scheduling
+#
+# This module handles new request intake and prefill batch construction.
+#
+# Key classes:
+#   ChunkedReq      – A Req subclass used when a request's input is too long
+#                     to process in one forward pass.  It is *not* added to
+#                     the decode set until all chunks are complete.
+#   PrefillAdder    – Stateful helper that tries to add requests one-by-one
+#                     into the current prefill batch while respecting the
+#                     token budget and available cache/table slots.
+#   PrefillManager  – Owns the pending request queue and orchestrates
+#                     prefill scheduling each iteration.
+#
+# Data-flow overview:
+#   1. UserMsg arrives → PrefillManager.add_one_req() appends a PendingReq
+#      to pending_list.
+#   2. schedule_next_batch() creates a PrefillAdder with the current budget
+#      and iterates over pending_list, calling try_add_one() per request.
+#   3. try_add_one() either reuses a chunked request's existing allocation
+#      or calls _try_allocate_one() to acquire new cache + table resources.
+#   4. _add_one_req() copies token IDs into token_pool, computes the chunk
+#      size, and returns a Req or ChunkedReq.
+#
+# Call relationships:
+#   Scheduler._schedule_next_batch() → PrefillManager.schedule_next_batch()
+#   Scheduler._process_one_msg()     → PrefillManager.add_one_req()
+#   PrefillAdder._try_allocate_one() → CacheManager.match_req() / lock()
+#   PrefillAdder._add_one_req()      → TableManager.token_pool (write IDs)
+###############################################################################
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -20,6 +52,11 @@ if TYPE_CHECKING:
 logger = init_logger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# ChunkedReq — represents a request whose prefill is split across chunks.
+# It overrides can_decode() → False so the decode manager ignores it until
+# the scheduler promotes it to a full Req after the final chunk.
+# ---------------------------------------------------------------------------
 class ChunkedReq(Req):
     def append_host(self, next_token: torch.Tensor) -> None:
         raise NotImplementedError("ChunkedReq should be sampled")
@@ -28,14 +65,22 @@ class ChunkedReq(Req):
         return False
 
 
+# ---------------------------------------------------------------------------
+# PrefillAdder — iteratively builds a prefill batch within token & resource
+# budgets.  Used as a one-shot helper inside schedule_next_batch().
+# ---------------------------------------------------------------------------
 @dataclass
 class PrefillAdder:
-    token_budget: int
-    reserved_size: int
+    token_budget: int  # remaining tokens this iteration can process
+    reserved_size: int  # pages reserved for in-flight decode
     cache_manager: CacheManager
     table_manager: TableManager
 
     def _try_allocate_one(self, req: PendingReq) -> Tuple[BaseCacheHandle, int] | None:
+        """
+        Attempt to allocate cache pages and a table slot for a new request.
+        Returns (cache_handle, table_idx) on success, or None on failure.
+        """
         if self.table_manager.available_size == 0:
             return None
 
@@ -67,6 +112,10 @@ class PrefillAdder:
         table_idx: int,
         cached_len: int,
     ) -> Req:
+        """
+        Create a Req (or ChunkedReq) for the given pending request, copying
+        the new (uncached) token IDs into token_pool.
+        """
         remain_len = pending_req.input_len - cached_len
         chunk_size = min(self.token_budget, remain_len)
         is_chunked = chunk_size < remain_len
@@ -88,9 +137,14 @@ class PrefillAdder:
         )
 
     def try_add_one(self, pending_req: PendingReq) -> Req | None:
+        """
+        Try to add one pending request into the current prefill batch.
+        Returns a Req/ChunkedReq on success, or None if budget is exhausted.
+        """
         if self.token_budget <= 0:
             return None
 
+        # If this request was previously chunked, reuse its allocation.
         if chunked_req := pending_req.chunked_req:
             return self._add_one_req(
                 pending_req=pending_req,
@@ -99,6 +153,7 @@ class PrefillAdder:
                 cached_len=chunked_req.cached_len,
             )
 
+        # Otherwise, allocate fresh resources.
         if resource := self._try_allocate_one(pending_req):
             cache_handle, table_idx = resource
             return self._add_one_req(
@@ -111,17 +166,27 @@ class PrefillAdder:
         return None
 
 
+# ---------------------------------------------------------------------------
+# PrefillManager — owns the pending request queue and produces prefill
+# batches via schedule_next_batch().
+# ---------------------------------------------------------------------------
 @dataclass
 class PrefillManager:
     cache_manager: CacheManager
     table_manager: TableManager
     decode_manager: DecodeManager
+    # pending_list: requests waiting to be prefilled.
     pending_list: List[PendingReq] = field(default_factory=list)
 
     def add_one_req(self, req: UserMsg) -> None:
+        """Append a new incoming UserMsg to the pending queue."""
         self.pending_list.append(PendingReq(req.uid, req.input_ids, req.sampling_params))
 
     def schedule_next_batch(self, prefill_budget: int) -> Batch | None:
+        """
+        Build and return a prefill Batch from the pending queue.
+        Respects the token budget and reserves pages for in-flight decode.
+        """
         if len(self.pending_list) == 0:
             return None
 
@@ -145,9 +210,11 @@ class PrefillManager:
                 break  # We cannot add more requests
         if len(reqs) == 0:
             return None
+        # Rebuild pending list: chunked (unfinished) first, then remaining.
         self.pending_list = chunked_list + self.pending_list[len(reqs) :]
         return Batch(reqs=reqs, phase="prefill")
 
     @property
     def runnable(self) -> bool:
+        """True when there are pending requests to prefill."""
         return len(self.pending_list) > 0

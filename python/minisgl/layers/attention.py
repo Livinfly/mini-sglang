@@ -1,3 +1,19 @@
+# =============================================================================
+# attention.py - Multi-Head Attention Layer for MiniSGLang
+# =============================================================================
+# This file implements the full multi-head attention layer that combines:
+#   - QKV projection (splitting Q, K, V from combined tensor)
+#   - Optional Q/K normalization (for QK-Norm variants)
+#   - Rotary position embedding (RoPE)
+#   - Attention computation via flashinfer backend
+#   - Output reshaping
+#
+# Tensor Parallelism Strategy:
+#   - QKV heads split across TP ranks (num_qo_heads and num_kv_heads divided by tp_size)
+#   - Attention computed locally on each rank with local heads
+#   - No communication needed within attention layer (handled by LinearOProj)
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -13,6 +29,20 @@ from .rotary import get_rope
 if TYPE_CHECKING:
     from minisgl.layers import RMSNorm
     from minisgl.models import RotaryConfig
+
+
+# =============================================================================
+# AttentionLayer - Full Multi-Head Attention Implementation
+# =============================================================================
+# This layer implements the complete multi-head attention mechanism:
+#   1. Splits combined QKV tensor into separate Q, K, V tensors
+#   2. Applies optional Q/K normalization (QK-Norm)
+#   3. Applies rotary position embeddings (RoPE)
+#   4. Computes attention via flashinfer backend
+#   5. Reshapes output for downstream layers
+#
+# Uses ctx.batch for attention metadata (positions, KV cache, etc.)
+# =============================================================================
 
 
 class AttentionLayer(StateLessOP):

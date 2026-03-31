@@ -1,3 +1,11 @@
+# =============================================================================
+# Frontend Message Types (Tokenizer → API Server)
+# =============================================================================
+# This module defines messages sent from the tokenizer process back to the API server.
+# These messages carry detokenized text responses for streaming to clients.
+# UserReply contains incremental text output and completion status.
+# BatchFrontendMsg allows multiple replies to be sent together.
+
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -1,3 +1,21 @@
+# =============================================================================
+# linear.py - Tensor-Parallel Linear Layers for MiniSGLang
+# =============================================================================
+# This file implements various linear layers with tensor parallelism (TP) support.
+# Key components:
+#   - _LinearTPImpl: Base implementation for TP-aware linear layers
+#   - LinearQKVMerged: Splits Q, K, V projection heads across TP ranks
+#   - LinearColParallelMerged: General column-parallel linear layer
+#   - LinearOProj: Output projection with all_reduce for attention output
+#   - LinearRowParallel: Row-parallel linear layer with all_reduce
+#
+# Tensor Parallelism Strategy:
+#   - Column-parallel layers split output dimension across TP ranks
+#   - Row-parallel layers split input dimension across TP ranks
+#   - Communication via DistributedCommunicator for all_reduce operations
+#   - Depends on minisgl.distributed for TP info and communication
+# =============================================================================
+
 from __future__ import annotations
 
 from typing import List
@@ -8,6 +26,15 @@ from minisgl.distributed import DistributedCommunicator, get_tp_info
 from minisgl.utils import divide_even
 
 from .base import BaseOP
+
+
+# =============================================================================
+# _LinearTPImpl - Base Implementation for TP-Aware Linear Layers
+# =============================================================================
+# This internal class provides the core linear layer implementation with
+# tensor parallelism awareness. It stores both full and local dimensions
+# to support distributed parameter loading and TP-specific operations.
+# =============================================================================
 
 
 class _LinearTPImpl(BaseOP):
@@ -32,6 +59,20 @@ class _LinearTPImpl(BaseOP):
         return F.linear(x, self.weight, self.bias)
 
 
+# =============================================================================
+# LinearColParallelMerged - Column-Parallel Linear Layer
+# =============================================================================
+# Column-parallel linear layer that splits the output dimension across TP ranks.
+# Each TP rank computes a portion of the output, enabling parallel computation.
+# Used for projection layers where output can be split (e.g., QKV projections).
+#
+# Tensor Parallelism Strategy:
+#   - Output dimension split evenly across TP ranks
+#   - Each rank computes local_output_size = full_output_size / tp_size
+#   - No communication needed after forward pass (outputs are independent)
+# =============================================================================
+
+
 class LinearColParallelMerged(_LinearTPImpl):
     def __init__(
         self,
@@ -45,6 +86,20 @@ class LinearColParallelMerged(_LinearTPImpl):
         output_size = sum(output_sizes)
         tp_output_size = sum(tp_output_sizes)
         super().__init__(input_size, output_size, input_size, tp_output_size, has_bias)
+
+
+# =============================================================================
+# LinearQKVMerged - QKV Projection Layer with Head Splitting
+# =============================================================================
+# Specialized linear layer for QKV (Query, Key, Value) projections in attention.
+# Splits Q, K, V heads across TP ranks for GQA (Grouped Query Attention).
+#
+# Tensor Parallelism Strategy:
+#   - Q heads split across TP ranks (num_qo_heads / tp_size)
+#   - K, V heads split across TP ranks (num_kv_heads / tp_size)
+#   - GQA ratio maintained: each TP rank gets proportional Q and KV heads
+#   - Output dimension = (GQA_ratio + 2) * local_kv_heads * head_dim
+# =============================================================================
 
 
 class LinearQKVMerged(_LinearTPImpl):
@@ -67,6 +122,20 @@ class LinearQKVMerged(_LinearTPImpl):
         super().__init__(full_isize, full_osize, local_isize, local_osize, has_bias)
 
 
+# =============================================================================
+# LinearOProj - Output Projection with all_reduce
+# =============================================================================
+# Output projection layer for attention that combines partial outputs from
+# all TP ranks using all_reduce operation.
+#
+# Tensor Parallelism Strategy:
+#   - Input dimension split across TP ranks (each rank gets local_input_size)
+#   - Each rank computes partial output: y = W_local @ x_local
+#   - all_reduce operation sums partial outputs across all ranks
+#   - Final output has full_output_size dimension
+# =============================================================================
+
+
 class LinearOProj(_LinearTPImpl):
     def __init__(self, input_size: int, output_size: int, has_bias: bool):
         tp_info = get_tp_info()
@@ -83,6 +152,20 @@ class LinearOProj(_LinearTPImpl):
         if self._tp_size > 1:
             y = self._comm.all_reduce(y)
         return y
+
+
+# =============================================================================
+# LinearRowParallel - Row-Parallel Linear Layer with all_reduce
+# =============================================================================
+# Row-parallel linear layer that splits the input dimension across TP ranks.
+# Each TP rank computes a partial result, then all_reduce combines them.
+#
+# Tensor Parallelism Strategy:
+#   - Input dimension split across TP ranks (each rank gets local_input_size)
+#   - Each rank computes partial output: y_local = W_full @ x_local
+#   - all_reduce operation sums partial outputs across all ranks
+#   - Final output has full_output_size dimension
+# =============================================================================
 
 
 class LinearRowParallel(_LinearTPImpl):

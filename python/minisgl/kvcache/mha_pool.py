@@ -1,3 +1,7 @@
+# MHA KVCache implementation.
+# Stores key-value tensors per layer in contiguous memory, supporting both LayerFirst
+# and PageFirst layouts. Uses tensor parallelism to distribute KV heads across devices.
+
 from __future__ import annotations
 
 import torch
@@ -7,6 +11,9 @@ from minisgl.utils import divide_even
 from .base import BaseKVCache, KVCacheLayout
 
 
+# Main MHA KVCache implementation.
+# Allocates a contiguous buffer for all layers and pages, with methods to access
+# key-value caches per layer and store new key-value pairs.
 class MHAKVCache(BaseKVCache):
     """
     Base class for key-value caches.

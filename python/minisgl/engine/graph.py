@@ -1,3 +1,17 @@
+# =============================================================================
+# CUDA Graph Module
+# =============================================================================
+# This module implements CUDA graph capture and replay for optimized decode.
+# Key responsibilities:
+#   - Captures CUDA graphs during initialization for different batch sizes
+#   - Replays captured graphs during decode for reduced kernel launch overhead
+#   - Pads batches to match captured graph sizes for efficient execution
+#   - Manages memory for graph capture and replay
+#
+# CUDA graphs significantly reduce the overhead of launching many small CUDA
+# kernels, which is common during the decode phase when batch sizes are small.
+# =============================================================================
+
 from __future__ import annotations
 
 import gc
@@ -16,6 +30,9 @@ if TYPE_CHECKING:
 logger = init_logger(__name__)
 
 
+# =============================================================================
+# Batch Size Determination
+# =============================================================================
 def _determine_cuda_graph_bs(
     cuda_graph_bs: List[int] | None,
     cuda_graph_max_bs: int | None,
@@ -45,6 +62,9 @@ def get_free_memory(device: torch.device) -> int:
     return torch.cuda.mem_get_info(device)[0]
 
 
+# =============================================================================
+# GraphRunner - CUDA Graph Capture and Replay
+# =============================================================================
 class GraphRunner:
     def __init__(
         self,
@@ -72,6 +92,9 @@ class GraphRunner:
         self.device = device
         self.graph_map = self._capture_graphs(max_seq_len, vocab_size, model)
 
+    # =========================================================================
+    # Graph Capture
+    # =========================================================================
     def _capture_graphs(self, max_seq_len: int, vocab_size: int, model: BaseLLMModel):
         graph_map: Dict[int, torch.cuda.CUDAGraph] = {}
         if self.max_graph_bs == 0:
@@ -119,6 +142,9 @@ class GraphRunner:
         logger.info_rank0(f"Free GPU memory after capturing CUDA graphs: {mem_GB(free_memory)}")
         return graph_map
 
+    # =========================================================================
+    # Graph Replay Interface
+    # =========================================================================
     def can_use_cuda_graph(self, batch: Batch) -> bool:
         return batch.is_decode and batch.size <= self.max_graph_bs
 
@@ -138,6 +164,9 @@ class GraphRunner:
         batch.padded_reqs = batch.reqs + [self.dummy_req] * (padded_size - batch.size)
         return batch.padded_size - batch.size
 
+    # =========================================================================
+    # Cleanup
+    # =========================================================================
     # NOTE: This must be called before freeing NCCL resources to prevent program hang
     def destroy_cuda_graphs(self) -> None:
         del self.graph_map

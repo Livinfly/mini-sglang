@@ -1,3 +1,13 @@
+# =============================================================================
+# Message Serialization Utilities
+# =============================================================================
+# This module provides serialization and deserialization functions for message
+# objects that need to be transmitted via ZMQ. It handles:
+# - PyTorch tensors (converted to numpy bytes for efficient transfer)
+# - Nested data structures (dicts, lists, tuples)
+# - Custom message classes (via __type__ field for reconstruction)
+# The serialization format supports both simple types and complex objects.
+
 from __future__ import annotations
 
 from typing import Any, Dict, Type
@@ -17,6 +27,9 @@ def _serialize_any(value: Any) -> Any:
         return serialize_type(value)
 
 
+# Main serialization function for message objects
+# Converts objects to a dictionary format suitable for ZMQ transmission
+# Handles special cases like PyTorch tensors (converted to numpy bytes)
 def serialize_type(self) -> Dict:
     # find all member variables
     serialized = {}
@@ -49,6 +62,9 @@ def _deserialize_any(cls_map: Dict[str, Type], data: Any) -> Any:
         raise ValueError(f"Cannot deserialize type {type(data)}")
 
 
+# Main deserialization function for message objects
+# Reconstructs objects from their serialized dictionary representation
+# Uses __type__ field to determine the target class and handles tensor reconstruction
 def deserialize_type(cls_map: Dict[str, Type], data: Dict) -> Any:
     type_name = data["__type__"]
     # we can only serialize 1D tensor for now

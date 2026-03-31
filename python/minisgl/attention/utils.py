@@ -1,3 +1,7 @@
+# Utility classes and functions for attention backends.
+# Provides BaseCaptureData for CUDA graph capture buffers and make_positions()
+# helper to generate position indices for attention computation.
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,6 +13,9 @@ if TYPE_CHECKING:
     from minisgl.core import Req
 
 
+# Base class for CUDA graph capture data.
+# Stores pre-allocated tensors for graph capture and replay, with a factory method
+# to create buffers with specified dimensions.
 @dataclass
 class BaseCaptureData:
     input_ids: torch.Tensor
@@ -33,6 +40,9 @@ class BaseCaptureData:
         )
 
 
+# Helper to generate position indices for attention.
+# Creates a tensor of position indices for each request's extend tokens, using
+# CPU pinning for efficient host-to-device transfer.
 def make_positions(device: torch.device, reqs: List[Req]) -> torch.Tensor:
     needed_size = sum(req.extend_len for req in reqs)
     indices_host = torch.empty(needed_size, dtype=torch.int32, pin_memory=True)

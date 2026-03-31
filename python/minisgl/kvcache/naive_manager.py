@@ -1,3 +1,7 @@
+# Naive cache manager implementation.
+# Provides simple page-based allocation without prefix sharing or eviction support.
+# Used as a baseline or when prefix caching is not needed.
+
 from __future__ import annotations
 
 from typing import Tuple
@@ -7,10 +11,14 @@ import torch
 from .base import BaseCacheHandle, BaseCacheManager, SizeInfo
 
 
+# Simple cache handle for naive manager.
+# No additional state beyond the cached length.
 class NaiveCacheHandle(BaseCacheHandle):
     pass
 
 
+# Naive cache manager without prefix sharing.
+# Always returns empty matches and requires all tokens to be inserted.
 class NaiveCacheManager(BaseCacheManager):
     def __init__(self, device: torch.device):
         self.device = device

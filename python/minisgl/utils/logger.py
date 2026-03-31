@@ -1,3 +1,26 @@
+# =============================================================================
+# logger.py - Rank-Aware Colored Logger for Multi-GPU Training/Inference
+# =============================================================================
+#
+# This module provides a rank-aware logging system designed for distributed
+# multi-GPU environments. Key features:
+#
+# 1. Colored output with ANSI codes for different log levels
+# 2. Rank-aware logging: only rank 0 logs by default (via *_rank0 methods)
+# 3. SGLang-style timestamp format: [YYYY-MM-DD|HH:MM:SS|rank=X]
+# 4. PID and TP rank inclusion in log prefixes
+#
+# Usage:
+#   from minisgl.utils import init_logger
+#   logger = init_logger(__name__)
+#   logger.info("normal log")          # logs on all ranks
+#   logger.info_rank0("rank0 only")    # logs only on rank 0
+#
+# Environment variables:
+#   LOG_LEVEL: Set log level (DEBUG/INFO/WARNING/ERROR/CRITICAL)
+#   LOG_PID: Include PID in logs (1/true/yes)
+# =============================================================================
+
 from __future__ import annotations
 
 from functools import partial
@@ -6,6 +29,9 @@ from typing import TYPE_CHECKING
 _LOG_LEVEL = None
 
 
+# -----------------------------------------------------------------------------
+# Logger Initialization
+# -----------------------------------------------------------------------------
 def init_logger(
     name: str,
     suffix: str = "",
@@ -48,7 +74,9 @@ def init_logger(
 
     tp_info = None
 
-    # Color formatter class
+    # -----------------------------------------------------------------------------
+    # Color Formatter - ANSI colored log output
+    # -----------------------------------------------------------------------------
     class ColorFormatter(logging.Formatter):
         """Formatter with colors and pretty output"""
 
@@ -100,6 +128,9 @@ def init_logger(
     # Prevent propagation to root logger
     logger.propagate = False
 
+    # -----------------------------------------------------------------------------
+    # Rank-0 Logging Methods - Only log on primary rank
+    # -----------------------------------------------------------------------------
     def _call_rank0(msg, *args, _which, **kwargs):
         from minisgl.distributed import get_tp_info
 

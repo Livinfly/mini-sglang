@@ -1,3 +1,12 @@
+# =============================================================================
+# Server Arguments Configuration
+# =============================================================================
+# This module defines the ServerArgs dataclass, which contains all configuration
+# parameters for the MiniSGL server. It extends SchedulerConfig with server-specific
+# settings like host/port, tokenizer count, and API options. The parse_args function
+# handles command-line argument parsing and validation, converting user input into
+# a ServerArgs instance ready for server initialization.
+
 from __future__ import annotations
 
 import argparse
@@ -11,6 +20,15 @@ from minisgl.scheduler import SchedulerConfig
 from minisgl.utils import cached_load_hf_config, init_logger
 
 
+# =============================================================================
+# ServerArgs Dataclass Definition
+# =============================================================================
+# ServerArgs inherits from SchedulerConfig and adds server-specific configuration.
+# It includes network settings (host/port), tokenizer process management, and
+# various ZMQ addresses for inter-process communication. The dataclass is frozen
+# to ensure immutability after creation.
+
+
 @dataclass(frozen=True)
 class ServerArgs(SchedulerConfig):
     server_host: str = "127.0.0.1"
@@ -18,10 +36,12 @@ class ServerArgs(SchedulerConfig):
     num_tokenizer: int = 0
     silent_output: bool = False
 
+    # Tokenizer configuration properties
     @property
     def share_tokenizer(self) -> bool:
         return self.num_tokenizer == 0
 
+    # ZMQ inter-process communication addresses
     @property
     def zmq_frontend_addr(self) -> str:
         return "ipc:///tmp/minisgl_3" + self._unique_suffix
@@ -49,6 +69,15 @@ class ServerArgs(SchedulerConfig):
     @property
     def distributed_addr(self) -> str:
         return f"tcp://127.0.0.1:{self.server_port + 1}"
+
+
+# =============================================================================
+# Command-line Argument Parsing
+# =============================================================================
+# The parse_args function processes command-line arguments and returns a
+# ServerArgs instance. It handles type conversion, default values, and
+# validation. Special logic is included for shell mode, model path expansion,
+# and dtype inference from HuggingFace model configs.
 
 
 def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bool]:

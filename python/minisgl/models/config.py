@@ -1,3 +1,15 @@
+# =============================================================================
+# Model Configuration Module
+# =============================================================================
+# This module defines configuration dataclasses for transformer models.
+# Key responsibilities:
+#   - ModelConfig: Parsed from HuggingFace config, contains all architectural
+#     parameters (hidden_size, num_layers, num_heads, etc.)
+#   - RotaryConfig: RoPE (Rotary Position Embedding) settings including
+#     head_dim, rotary_dim, max_position, base frequency, and scaling
+#   - from_hf(): Factory method to create ModelConfig from HuggingFace config
+# =============================================================================
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,6 +18,9 @@ from typing import Dict
 from transformers import LlamaConfig
 
 
+# =============================================================================
+# Rotary Position Embedding Configuration
+# =============================================================================
 @dataclass(frozen=True)
 class RotaryConfig:
     head_dim: int
@@ -15,6 +30,9 @@ class RotaryConfig:
     scaling: Dict[str, float] | None
 
 
+# =============================================================================
+# Model Architecture Configuration
+# =============================================================================
 @dataclass(frozen=True)
 class ModelConfig:
     num_layers: int
@@ -29,6 +47,9 @@ class ModelConfig:
     hidden_act: str
     tie_word_embeddings: bool
 
+    # =========================================================================
+    # Factory Method
+    # =========================================================================
     @classmethod
     def from_hf(cls, config: LlamaConfig) -> ModelConfig:
         num_kv_heads = getattr(config, "num_key_value_heads", config.num_attention_heads)
